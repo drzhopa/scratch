@@ -43,6 +43,7 @@ export const shortcutCategories: ShortcutCategory[] = [
     shortcuts: [
       { keys: [mod, "B"], description: "Bold" },
       { keys: [mod, "I"], description: "Italic" },
+      { keys: [mod, "U"], description: "Underline" },
       { keys: [mod, "K"], description: "Add / edit link" },
       { keys: [mod, "F"], description: "Find in note" },
       { keys: [mod, shift, "C"], description: "Copy & Export" },
@@ -69,6 +70,7 @@ export const shortcutCategories: ShortcutCategory[] = [
       { keys: ["###"], description: "Heading 3" },
       { keys: ["**bold**"], description: "Bold text" },
       { keys: ["*italic*"], description: "Italic text" },
+      { keys: ["++text++"], description: "Underline (Scratch extension)" },
       { keys: ["~~text~~"], description: "Strikethrough" },
       { keys: ["-"], description: "Bullet list" },
       { keys: ["1."], description: "Numbered list" },

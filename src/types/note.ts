@@ -17,12 +17,16 @@ export interface ThemeSettings {
   mode: "light" | "dark" | "system";
 }
 
-export type FontFamily = "system-sans" | "serif" | "monospace";
 export type TextDirection = "auto" | "ltr" | "rtl";
 export type EditorWidth = "narrow" | "normal" | "wide" | "full" | "custom";
 
+export interface CustomFontFamilies {
+  bodyFontFamily: string;
+  headingFontFamily: string;
+  codeFontFamily: string;
+}
+
 export interface EditorFontSettings {
-  baseFontFamily?: FontFamily;
   baseFontSize?: number; // in px, default 16
   boldWeight?: number; // 600, 700, 800 for headings and bold text
   lineHeight?: number; // default 1.6

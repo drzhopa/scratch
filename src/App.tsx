@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { NotesProvider, useNotes } from "./context/NotesContext";
-import { ThemeProvider, useTheme } from "./context/ThemeContext";
+import { ThemeProvider, useRevealThemedWindow, useTheme } from "./context/ThemeContext";
 import { listen } from "@tauri-apps/api/event";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { GitProvider } from "./context/GitContext";
 import { TooltipProvider, Toaster } from "./components/ui";
 import { Sidebar } from "./components/layout/Sidebar";
@@ -14,7 +15,6 @@ import { FolderPicker } from "./components/layout/FolderPicker";
 import { CommandPalette } from "./components/command-palette/CommandPalette";
 import { SettingsPage } from "./components/settings";
 import {
-  SpinnerIcon,
   ClaudeIcon,
   CodexIcon,
   OpenCodeIcon,
@@ -32,6 +32,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as aiService from "./services/ai";
 import type { AiProvider } from "./services/ai";
 import { isMac, isWindows } from "./lib/platform";
+import { getSettings, listFolders } from "./services/notes";
 
 // Detect preview mode from URL search params
 function getWindowMode(): {
@@ -49,6 +50,20 @@ function getWindowMode(): {
 
 type ViewState = "notes" | "settings";
 
+async function loadSidebarLayout(folder: string) {
+  const settings = await getSettings().catch((error) => {
+    console.error("Failed to load sidebar settings:", error);
+    return null;
+  });
+  const folders = settings?.foldersEnabled
+    ? await listFolders().catch((error) => {
+        console.error("Failed to load sidebar folders:", error);
+        return [];
+      })
+    : [];
+  return { folder, settings, folders };
+}
+
 function AppContent() {
   const {
     notesFolder,
@@ -58,6 +73,7 @@ function AppContent() {
     notes,
     selectedNoteId,
     selectNote,
+    selectFolder,
     searchQuery,
     searchResults,
     reloadCurrentNote,
@@ -70,7 +86,24 @@ function AppContent() {
   const currentNoteRef = useRef(currentNote);
   currentNoteRef.current = currentNote;
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [view, setView] = useState<ViewState>("notes");
+  const [view, setView] = useState<ViewState>(() =>
+    new URLSearchParams(window.location.search).get("view") === "settings" ? "settings" : "notes"
+  );
+  const [sidebarLayout, setSidebarLayout] =
+    useState<Awaited<ReturnType<typeof loadSidebarLayout>> | null>(null);
+  const sidebarLoadId = useRef(0);
+  const sidebarReady = !notesFolder || sidebarLayout?.folder === notesFolder;
+  useRevealThemedWindow(!isLoading && (view === "settings" || sidebarReady));
+
+  useEffect(() => {
+    if (!notesFolder) return;
+    const id = ++sidebarLoadId.current;
+    void loadSidebarLayout(notesFolder).then((layout) => {
+      if (id === sidebarLoadId.current) setSidebarLayout(layout);
+    });
+    return () => { sidebarLoadId.current += 1; };
+  }, [notesFolder]);
+
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -97,6 +130,16 @@ function AppContent() {
     };
   }, [syncNotesFolder, reloadSettings]);
 
+  useEffect(() => {
+    if (!isMac) return;
+    const subscription = listen("open-settings", () => {
+      setPaletteOpen(false);
+      setAiModalOpen(false);
+      setView("settings");
+    }).catch((error) => console.error("Failed to listen for the Settings menu:", error));
+    return () => { void subscription.then((unlisten) => unlisten?.()); };
+  }, []);
+
   const toggleSidebar = useCallback(() => {
     setSidebarVisible((prev) => !prev);
   }, []);
@@ -113,13 +156,24 @@ function AppContent() {
     });
   }, [selectedNoteId]);
 
-  const toggleSettings = useCallback(() => {
-    setView((prev) => (prev === "settings" ? "notes" : "settings"));
-  }, []);
-
-  const closeSettings = useCallback(() => {
+  const closeSettings = useCallback(async () => {
+    if (notesFolder) {
+      const id = ++sidebarLoadId.current;
+      const layout = await loadSidebarLayout(notesFolder);
+      if (id !== sidebarLoadId.current) return;
+      setSidebarLayout(layout);
+      if (layout.settings?.foldersEnabled === false) selectFolder(null);
+    }
     setView("notes");
-  }, []);
+  }, [notesFolder, selectFolder]);
+
+  const toggleSettings = useCallback(() => {
+    if (view === "settings") {
+      void closeSettings();
+    } else {
+      setView("settings");
+    }
+  }, [closeSettings, view]);
 
   // Go back to command palette from AI modal
   const handleBackToPalette = useCallback(() => {
@@ -206,8 +260,8 @@ function AppContent() {
       const isEditorEmpty =
         isInEditor && currentNoteRef.current?.content.trim() === "";
 
-      // Cmd+, - Toggle settings (always works, even in settings)
-      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+      // On macOS the application menu handles Cmd+,.
+      if (!isMac && e.ctrlKey && e.key === ",") {
         e.preventDefault();
         toggleSettings();
         return;
@@ -365,34 +419,45 @@ function AppContent() {
 
       // Arrow keys for note navigation
       // Skip if folder tree view is handling its own navigation
-      const isInFolderTree = !!(e.target as HTMLElement).closest("[data-folder-tree]");
+      const isInFolderTree = !!target.closest("[data-folder-tree]") &&
+        !target.closest("[data-pinned-section]");
       if (
         displayItems.length > 0 &&
         (e.key === "ArrowDown" || e.key === "ArrowUp") &&
         ((!isInEditor && !isInInput) || isEditorEmpty) &&
         !isInFolderTree
       ) {
+        const pinnedSection = document.querySelector("[data-pinned-section]");
+        const pinnedIds = new Set(
+          Array.from(pinnedSection?.querySelectorAll("[data-pinned-note-id]") ?? [],
+            (item) => item.getAttribute("data-pinned-note-id")),
+        );
+        const navigationItems = pinnedSection?.getAttribute("data-pinned-section") === "collapsed"
+          ? displayItems.filter((note) => !pinnedIds.has(note.id))
+          : displayItems;
+        if (!navigationItems.length) return;
         e.preventDefault();
-        const currentIndex = displayItems.findIndex(
+        const currentIndex = navigationItems.findIndex(
           (n) => n.id === selectedNoteId,
         );
         let newIndex: number;
 
         if (e.key === "ArrowDown") {
           newIndex =
-            currentIndex < displayItems.length - 1 ? currentIndex + 1 : 0;
+            currentIndex < navigationItems.length - 1 ? currentIndex + 1 : 0;
         } else {
           newIndex =
-            currentIndex > 0 ? currentIndex - 1 : displayItems.length - 1;
+            currentIndex > 0 ? currentIndex - 1 : navigationItems.length - 1;
         }
 
-        selectNote(displayItems[newIndex].id);
+        const id = navigationItems[newIndex].id;
+        selectNote(id, { expandFolder: !pinnedIds.has(id) });
         window.dispatchEvent(new CustomEvent("focus-note-list"));
         return;
       }
 
       // Enter to focus editor
-      if (e.key === "Enter" && selectedNoteId && !isInEditor && !isInInput) {
+      if (e.key === "Enter" && selectedNoteId && !isInEditor && !isInInput && !target.closest("[data-pinned-section]")) {
         e.preventDefault();
         const editor = document.querySelector(".ProseMirror") as HTMLElement;
         if (editor) {
@@ -451,24 +516,18 @@ function AppContent() {
     editorRef.current?.commands.focus();
   }, []);
 
-  if (isLoading) {
-    return (
-      <div className="h-full min-h-0 flex items-center justify-center bg-bg-secondary">
-        <div className="text-text-muted/70 text-sm flex items-center gap-1.5 font-medium">
-          <SpinnerIcon className="w-4.5 h-4.5 stroke-[1.5] animate-spin" />
-          Initializing Scratch...
-        </div>
-      </div>
-    );
-  }
+  if (isLoading || (view === "notes" && !sidebarReady)) return null;
 
-  if (!notesFolder) {
+  if (!notesFolder && view === "notes") {
     return <FolderPicker />;
   }
 
   return (
     <>
-      <div className="h-full min-h-0 flex bg-bg text-text overflow-hidden">
+      <div
+        data-native-sidebar={isMac && isTauri() ? "" : undefined}
+        className="h-full min-h-0 flex bg-bg text-text overflow-hidden"
+      >
         {view === "settings" ? (
           <SettingsPage onBack={closeSettings} />
         ) : (
@@ -478,7 +537,12 @@ function AppContent() {
               style={{ width: (!sidebarVisible || focusMode) ? 0 : `var(--sidebar-width, ${SIDEBAR_DEFAULT_PX}px)` }}
               className={`relative transition-all duration-500 ease-out overflow-hidden ${!sidebarVisible || focusMode ? "opacity-0 -translate-x-4 pointer-events-none" : "opacity-100 translate-x-0"}`}
             >
-              <Sidebar onOpenSettings={toggleSettings} />
+              <Sidebar
+                key={notesFolder}
+                initialSettings={sidebarLayout?.settings ?? null}
+                initialFolders={sidebarLayout?.folders ?? []}
+                onOpenSettings={toggleSettings}
+              />
               {sidebarVisible && !focusMode && <SidebarResizeHandle />}
             </div>
             <Editor
@@ -654,6 +718,25 @@ function App() {
   useEffect(() => {
     const os = isMac ? "mac" : isWindows ? "windows" : "linux";
     document.documentElement.classList.add(`platform-${os}`);
+  }, []);
+
+  useEffect(() => {
+    if (!isMac) return;
+
+    let active = true;
+    const applyTransparencyPreference = () => {
+      void invoke<boolean>("prefers_reduced_transparency").then((reduce) => {
+        if (active) document.documentElement.toggleAttribute("data-reduced-transparency", reduce);
+      }).catch((error) => {
+        console.error("Failed to load macOS transparency preference:", error);
+      });
+    };
+    applyTransparencyPreference();
+    window.addEventListener("focus", applyTransparencyPreference);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", applyTransparencyPreference);
+    };
   }, []);
 
   // Check for app updates on startup (folder mode only)

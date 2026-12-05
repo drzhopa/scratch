@@ -2,7 +2,6 @@ import * as React from "react";
 import { type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Tooltip } from "./Tooltip";
-import { PinIcon } from "../icons";
 
 // Re-export components
 export {
@@ -134,9 +133,7 @@ interface ListItemProps {
   subtitle?: string;
   meta?: string;
   isSelected?: boolean;
-  isPinned?: boolean;
   onClick?: () => void;
-  /** Optional status icon to display next to meta */
 }
 
 export function ListItem({
@@ -144,7 +141,6 @@ export function ListItem({
   subtitle,
   meta,
   isSelected = false,
-  isPinned = false,
   onClick,
   onContextMenu,
 }: ListItemProps & { onContextMenu?: (e: React.MouseEvent) => void }) {
@@ -162,18 +158,15 @@ export function ListItem({
       role="button"
       tabIndex={-1}
       className={cn(
-        "w-full text-left px-2.5 py-2.25 transition-colors cursor-pointer select-none rounded-md",
+        "w-full text-left px-2.5 py-1 transition-colors cursor-pointer select-none rounded-md",
         "focus:outline-none focus-visible:outline-none",
         isSelected
-          ? "bg-bg-muted group-focus/notelist:ring-1 group-focus/notelist:ring-text-muted"
+          ? "bg-bg-emphasis group-focus/notelist:ring-1 group-focus/notelist:ring-text-muted"
           : "hover:bg-bg-muted"
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 min-w-0">
-          {isPinned && (
-            <PinIcon className="w-4.25 h-4.25 stroke-[1.6] fill-current text-text-muted shrink-0" />
-          )}
           <span className={cn("text-sm font-medium truncate text-text")}>
             {title}
           </span>

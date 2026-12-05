@@ -72,6 +72,7 @@ import { ScratchBlockMath, normalizeBlockMath } from "./MathExtensions";
 import { cn } from "../../lib/utils";
 import { plainTextFromMarkdown } from "../../lib/plainText";
 import { Button, IconButton, ToolbarButton, Tooltip } from "../ui";
+import { SystemSymbol, systemSymbols as symbols } from "../icons/SystemSymbol";
 import * as notesService from "../../services/notes";
 import { downloadPdf, downloadMarkdown } from "../../services/pdf";
 import type { Settings } from "../../types/note";
@@ -79,10 +80,7 @@ import {
   BoldIcon,
   ItalicIcon,
   StrikethroughIcon,
-  Heading1Icon,
-  Heading2Icon,
-  Heading3Icon,
-  Heading4Icon,
+  PilcrowIcon,
   ListIcon,
   ListOrderedIcon,
   CheckSquareIcon,
@@ -99,6 +97,7 @@ import {
   CircleCheckIcon,
   CopyIcon,
   DownloadIcon,
+  PrinterIcon,
   ShareIcon,
   PanelLeftIcon,
   RefreshCwIcon,
@@ -258,6 +257,7 @@ function FormatBar({
 }: FormatBarProps) {
   const [tableMenuOpen, setTableMenuOpen] = useState(false);
 
+
   if (!editor) return null;
 
   return (
@@ -267,53 +267,61 @@ function FormatBar({
         isActive={editor.isActive("bold")}
         title={`Bold (${mod}${isMac ? "" : "+"}B)`}
       >
-        <BoldIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["bold"]}>
+          <BoldIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleItalic().run()}
         isActive={editor.isActive("italic")}
         title={`Italic (${mod}${isMac ? "" : "+"}I)`}
       >
-        <ItalicIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["italic"]}>
+          <ItalicIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
+      </ToolbarButton>
+      <ToolbarButton
+        onClick={() => editor.chain().focus().toggleUnderline().run()}
+        isActive={editor.isActive("underline")}
+        title={`Underline (${mod}${isMac ? "" : "+"}U)`}
+      >
+        <SystemSymbol source={symbols?.["underline"]}>
+          <span aria-hidden="true" className="relative top-px w-4.5 text-center font-sans text-sm leading-none underline underline-offset-2">U</span>
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleStrike().run()}
         isActive={editor.isActive("strike")}
         title={`Strikethrough (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}S)`}
       >
-        <StrikethroughIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["strikethrough"]}>
+          <StrikethroughIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
 
       <div className="w-px h-4.5 border-l border-border mx-2" />
 
       <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-        isActive={editor.isActive("heading", { level: 1 })}
-        title={`Heading 1 (${mod}${isMac ? "" : "+"}${alt}${isMac ? "" : "+"}1)`}
+        onClick={() => editor.chain().focus().setParagraph().run()}
+        isActive={editor.isActive("paragraph")}
+        title="Body text"
       >
-        <Heading1Icon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["paragraph"]}>
+          <PilcrowIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-        isActive={editor.isActive("heading", { level: 2 })}
-        title={`Heading 2 (${mod}${isMac ? "" : "+"}${alt}${isMac ? "" : "+"}2)`}
-      >
-        <Heading2Icon className="w-4.5 h-4.5 stroke-[1.5]" />
-      </ToolbarButton>
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-        isActive={editor.isActive("heading", { level: 3 })}
-        title={`Heading 3 (${mod}${isMac ? "" : "+"}${alt}${isMac ? "" : "+"}3)`}
-      >
-        <Heading3Icon className="w-4.5 h-4.5 stroke-[1.5]" />
-      </ToolbarButton>
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 4 }).run()}
-        isActive={editor.isActive("heading", { level: 4 })}
-        title={`Heading 4 (${mod}${isMac ? "" : "+"}${alt}${isMac ? "" : "+"}4)`}
-      >
-        <Heading4Icon className="w-4.5 h-4.5 stroke-[1.5]" />
-      </ToolbarButton>
+      {([1, 2, 3, 4] as const).map((level) => (
+        <ToolbarButton
+          key={level}
+          onClick={() => editor.chain().focus().toggleHeading({ level }).run()}
+          isActive={editor.isActive("heading", { level })}
+          title={`Heading ${level} (${mod}${isMac ? "" : "+"}${alt}${isMac ? "" : "+"}${level})`}
+        >
+          <span aria-hidden="true" className="inline-flex w-5 items-baseline justify-center font-sans text-[17px] font-bold leading-none">
+            H<sub className="top-px bottom-auto align-baseline text-[10px] leading-none">{level}</sub>
+          </span>
+        </ToolbarButton>
+      ))}
 
       <div className="w-px h-4.5 border-l border-border mx-2" />
 
@@ -322,56 +330,72 @@ function FormatBar({
         isActive={editor.isActive("bulletList")}
         title={`Bullet List (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}8)`}
       >
-        <ListIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["list.bullet"]}>
+          <ListIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleOrderedList().run()}
         isActive={editor.isActive("orderedList")}
         title={`Numbered List (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}7)`}
       >
-        <ListOrderedIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["list.number"]}>
+          <ListOrderedIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleTaskList().run()}
         isActive={editor.isActive("taskList")}
         title="Task List"
       >
-        <CheckSquareIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["checklist"]}>
+          <CheckSquareIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleBlockquote().run()}
         isActive={editor.isActive("blockquote")}
         title={`Blockquote (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}B)`}
       >
-        <QuoteIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["text.quote"]}>
+          <QuoteIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleCode().run()}
         isActive={editor.isActive("code")}
         title={`Inline Code (${mod}${isMac ? "" : "+"}E)`}
       >
-        <InlineCodeIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["chevron.left.forwardslash.chevron.right"]}>
+          <InlineCodeIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().toggleCodeBlock().run()}
         isActive={editor.isActive("codeBlock")}
         title={`Code Block (${mod}${isMac ? "" : "+"}${alt}${isMac ? "" : "+"}C)`}
       >
-        <CodeIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["curlybraces.square"]}>
+          <CodeIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={onAddBlockMath}
         isActive={editor.isActive("blockMath")}
         title="Block Math"
       >
-        <BlockMathIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["sum"]}>
+          <BlockMathIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().setHorizontalRule().run()}
         isActive={false}
         title="Horizontal Rule"
       >
-        <SeparatorIcon />
+        <SystemSymbol source={symbols?.["minus"]}>
+          <SeparatorIcon />
+        </SystemSymbol>
       </ToolbarButton>
 
       <div className="w-px h-4.5 border-l border-border mx-2" />
@@ -381,7 +405,9 @@ function FormatBar({
         isActive={editor.isActive("link")}
         title={`Add Link (${mod}${isMac ? "" : "+"}K)`}
       >
-        <LinkIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["link"]}>
+          <LinkIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor.chain().focus().insertContent("[[").run()}
@@ -391,13 +417,17 @@ function FormatBar({
         <BracketsIcon className="w-4.5 h-4.5 stroke-[1.5]" />
       </ToolbarButton>
       <ToolbarButton onClick={onAddImage} isActive={false} title="Add Image">
-        <ImageIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        <SystemSymbol source={symbols?.["photo"]}>
+          <ImageIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+        </SystemSymbol>
       </ToolbarButton>
       <DropdownMenu.Root open={tableMenuOpen} onOpenChange={setTableMenuOpen}>
         <Tooltip content="Insert Table">
           <DropdownMenu.Trigger asChild>
             <ToolbarButton isActive={editor.isActive("table")}>
-              <TableIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+              <SystemSymbol source={symbols?.["tablecells"]}>
+                <TableIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+              </SystemSymbol>
             </ToolbarButton>
           </DropdownMenu.Trigger>
         </Tooltip>
@@ -546,7 +576,7 @@ export function Editor({
   const pinNote = notesCtx?.pinNote;
   const unpinNote = notesCtx?.unpinNote;
   const notes = notesCtx?.notes;
-  const { textDirection } = useTheme();
+  const { textDirection, interfaceZoom } = useTheme();
   const [isSaving, setIsSaving] = useState(false);
   // Force re-render when selection changes to update toolbar active states
   const [, setSelectionKey] = useState(0);
@@ -588,6 +618,9 @@ export function Editor({
   const blockMathPopupRef = useRef<TippyInstance | null>(null);
   const isLoadingRef = useRef(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLElement>(null);
+  const [hasScrolledUnderToolbar, setHasScrolledUnderToolbar] = useState(false);
+  const scrollUnderToolbar = !sourceMode && !focusMode;
   const editorRef = useRef<TiptapEditor | null>(null);
   const currentNoteIdRef = useRef<string | null>(null);
   // Track if we need to save (use ref to avoid computing markdown on every keystroke)
@@ -1814,7 +1847,7 @@ export function Editor({
   const openEditorSearch = useCallback(() => {
     setSearchOpen(true);
     requestAnimationFrame(() => {
-      searchInputRef.current?.focus();
+      searchInputRef.current?.focus({ preventScroll: true });
     });
   }, []);
 
@@ -1865,21 +1898,25 @@ export function Editor({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [editor, currentNote, openEditorSearch]);
 
-  // Clear search on note switch
+  const resetEditorSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setReplaceQuery("");
+    setIsReplaceOpen(false);
+    setSearchMatches([]);
+    setCurrentMatchIndex(0);
+    if (editor) updateSearchDecorations([], 0, editor);
+  }, [editor, updateSearchDecorations]);
+
+  const closeEditorSearch = useCallback(() => {
+    resetEditorSearch();
+    editor?.view.dom.focus({ preventScroll: true });
+  }, [editor, resetEditorSearch]);
+
+  // Clear search on note switch.
   useEffect(() => {
-    if (currentNote?.id) {
-      setSearchOpen(false);
-      setSearchQuery("");
-      setReplaceQuery("");
-      setIsReplaceOpen(false);
-      setSearchMatches([]);
-      setCurrentMatchIndex(0);
-      // Clear decorations
-      if (editor) {
-        updateSearchDecorations([], 0, editor);
-      }
-    }
-  }, [currentNote?.id, editor, updateSearchDecorations]);
+    if (currentNote?.id) resetEditorSearch();
+  }, [currentNote?.id, resetEditorSearch]);
 
   // Copy handlers
   const handleCopyMarkdown = useCallback(async () => {
@@ -1951,6 +1988,27 @@ export function Editor({
     }
   }, [editor, currentNote, getMarkdown]);
 
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    const workspace = toolbar?.parentElement;
+    if (!toolbar || !workspace) return;
+
+    const updateToolbarHeight = () => {
+      workspace.style.setProperty("--editor-toolbar-height", `${toolbar.offsetHeight}px`);
+      if (!editor || editor.isDestroyed) return;
+      const top = scrollUnderToolbar ? toolbar.getBoundingClientRect().height : 0;
+      editor.view.setProps({
+        scrollThreshold: { top, right: 0, bottom: 0, left: 0 },
+        scrollMargin: { top: top + 5, right: 5, bottom: 5, left: 5 },
+      });
+    };
+
+    updateToolbarHeight();
+    const observer = new ResizeObserver(updateToolbarHeight);
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [currentNote?.id, editor, interfaceZoom, scrollUnderToolbar]);
+
   // Toggle source mode — computes anchor data and toggles state;
   // focus/scroll restoration happens in the useLayoutEffect below.
   const toggleSourceMode = useCallback(() => {
@@ -1968,7 +2026,7 @@ export function Editor({
         try {
           const topPos = editor.view.posAtCoords({
             left: rect.left + rect.width / 2,
-            top: rect.top + 10,
+            top: (toolbarRef.current?.getBoundingClientRect().bottom ?? rect.top) + 10,
           });
           if (topPos) {
             const resolved = editor.state.doc.resolve(
@@ -2097,7 +2155,8 @@ export function Editor({
               blockIndexToPos(doc, transition.topBlockIndex),
             );
             const containerRect = el.getBoundingClientRect();
-            el.scrollTop = coords.top - containerRect.top;
+            const visibleTop = toolbarRef.current?.getBoundingClientRect().bottom ?? containerRect.top;
+            el.scrollTop = (coords.top - visibleTop) / interfaceZoom;
           } catch {
             // coordsAtPos can fail if view isn't fully rendered
           }
@@ -2108,7 +2167,7 @@ export function Editor({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [sourceMode, editor]);
+  }, [sourceMode, editor, interfaceZoom]);
 
   // Listen for toggle-source-mode custom event (from App.tsx shortcut / command palette)
   useEffect(() => {
@@ -2232,226 +2291,299 @@ export function Editor({
   }
 
   return (
-    <div className="flex-1 flex flex-col bg-bg overflow-hidden">
-      {/* Drag region with sidebar toggle, date and save status */}
-      <div
-        className={cn(
-          "h-11 shrink-0 flex items-center justify-between px-3",
-          !isSidebarActive && !isWindows && "pl-22",
-        )}
-        data-tauri-drag-region
+    <div
+      className="flex-1 flex flex-col bg-bg overflow-hidden"
+      data-editor-scroll-under-toolbar={scrollUnderToolbar ? "" : undefined}
+    >
+      <header
+        ref={toolbarRef}
+        data-editor-toolbar
+        data-scrolled={scrollUnderToolbar && hasScrolledUnderToolbar ? "" : undefined}
+        className="relative z-20 shrink-0"
       >
+        {/* Drag region with sidebar toggle, date and save status */}
         <div
-          className={`titlebar-no-drag flex items-center gap-1 min-w-0 transition-opacity duration-400 ${needsSidebarDelay ? "delay-200" : ""} ${focusMode ? "opacity-0 pointer-events-none" : "opacity-100"}`}
-        >
-          {onToggleSidebar && (
-            <IconButton
-              onClick={onToggleSidebar}
-              title={
-                isSidebarActive
-                  ? `Hide sidebar (${mod}${isMac ? "" : "+"}\\)`
-                  : `Show sidebar (${mod}${isMac ? "" : "+"}\\)`
-              }
-              className="shrink-0"
-            >
-              <PanelLeftIcon className="w-4.5 h-4.5 stroke-[1.5]" />
-            </IconButton>
+          className={cn(
+            "h-(--app-titlebar-height) shrink-0 flex items-center justify-between px-3",
+            isMac && "pt-1.5",
+            !isSidebarActive && !isWindows && "pl-22",
           )}
-          <span className="text-xs text-text-muted mb-px truncate">
-            {formatDateTime(currentNote.modified)}
-          </span>
-        </div>
-        <div
-          className={`titlebar-no-drag flex items-center gap-px shrink-0 transition-opacity duration-400 ${needsSidebarDelay ? "delay-200" : ""} ${focusMode ? "opacity-0 pointer-events-none" : "opacity-100"}`}
+          data-tauri-drag-region
         >
-          {hasExternalChanges ? (
-            <Tooltip
-              content={`External changes detected (${mod}${isMac ? "" : "+"}R to refresh)`}
-            >
-              <button
-                onClick={reloadCurrentNote}
-                className="h-7 px-2 flex items-center gap-1 text-xs text-text-muted hover:bg-bg-emphasis rounded transition-colors font-medium"
-              >
-                <RefreshCwIcon className="w-4 h-4 stroke-[1.6]" />
-                <span>Refresh</span>
-              </button>
-            </Tooltip>
-          ) : isSaving ? (
-            <Tooltip content="Saving...">
-              <div className="h-7 w-7 flex items-center justify-center">
-                <SpinnerIcon className="w-4.5 h-4.5 text-text-muted/40 stroke-[1.5] animate-spin" />
-              </div>
-            </Tooltip>
-          ) : (
-            <Tooltip content="All changes saved">
-              <div className="h-7 w-7 flex items-center justify-center rounded-full">
-                <CircleCheckIcon className="w-4.5 h-4.5 mt-px stroke-[1.5] text-text-muted/40" />
-              </div>
-            </Tooltip>
-          )}
-          {currentNote && pinNote && unpinNote && (
-            <Tooltip content={isPinned ? "Unpin note" : "Pin note"}>
+          <div
+            className={`titlebar-no-drag flex items-center gap-1 min-w-0 transition-opacity duration-400 ${needsSidebarDelay ? "delay-200" : ""} ${focusMode ? "opacity-0 pointer-events-none" : "opacity-100"}`}
+          >
+            {onToggleSidebar && (
               <IconButton
-                onClick={async () => {
-                  if (!currentNote) return;
-                  try {
-                    if (isPinned) {
-                      await unpinNote(currentNote.id);
-                      toast.success("Note unpinned");
-                    } else {
-                      await pinNote(currentNote.id);
-                      toast.success("Note pinned");
+                onClick={onToggleSidebar}
+                title={
+                  isSidebarActive
+                    ? `Hide sidebar (${mod}${isMac ? "" : "+"}\\)`
+                    : `Show sidebar (${mod}${isMac ? "" : "+"}\\)`
+                }
+                tabIndex={focusMode ? -1 : 0}
+                className="shrink-0 text-text-muted/92 focus-visible:text-text"
+              >
+                <span className="relative -top-[0.5px] flex size-3.75" aria-hidden="true">
+                  <SystemSymbol source={symbols?.["sidebar.left"]} className="size-full">
+                    <PanelLeftIcon className="size-full stroke-[1.5]" />
+                  </SystemSymbol>
+                </span>
+              </IconButton>
+            )}
+            <span className="text-2xs text-text-muted/96 dark:text-text-muted/76 mb-px truncate">
+              {formatDateTime(currentNote.modified)}
+            </span>
+          </div>
+          <div
+            className={`titlebar-no-drag flex min-w-0 items-center justify-end gap-px transition-opacity duration-400 ${needsSidebarDelay ? "delay-200" : ""} ${focusMode ? "opacity-0 pointer-events-none" : "opacity-100"}`}
+          >
+            {hasExternalChanges ? (
+              <Tooltip
+                content={`External changes detected (${mod}${isMac ? "" : "+"}R to refresh)`}
+              >
+                <button
+                  onClick={reloadCurrentNote}
+                  className="h-7 px-2 flex items-center gap-1 text-xs text-text-muted hover:bg-bg-emphasis rounded transition-colors font-medium"
+                >
+                  <SystemSymbol source={symbols?.["arrow.clockwise"]}>
+                    <RefreshCwIcon className="w-4 h-4 stroke-[1.6]" />
+                  </SystemSymbol>
+                  <span>Refresh</span>
+                </button>
+              </Tooltip>
+            ) : isSaving ? (
+              <Tooltip content="Saving...">
+                <div className="h-7 w-7 flex items-center justify-center">
+                  <SpinnerIcon className="w-4.5 h-4.5 text-text-muted/40 stroke-[1.5] animate-spin" />
+                </div>
+              </Tooltip>
+            ) : (
+              <Tooltip content="All changes saved">
+                <div className="h-7 w-7 flex items-center justify-center rounded-full">
+                  <SystemSymbol source={symbols?.["checkmark.circle"]} className="w-4.5 h-4.5 text-text-muted/40">
+                    <CircleCheckIcon className="w-4.5 h-4.5 stroke-[1.5] text-text-muted/40" />
+                  </SystemSymbol>
+                </div>
+              </Tooltip>
+            )}
+            {currentNote && pinNote && unpinNote && (
+              <Tooltip content={isPinned ? "Unpin note" : "Pin note"}>
+                <IconButton
+                  aria-label={isPinned ? "Unpin note" : "Pin note"}
+                  onClick={async () => {
+                    if (!currentNote) return;
+                    try {
+                      if (isPinned) {
+                        await unpinNote(currentNote.id);
+                        toast.success("Note unpinned");
+                      } else {
+                        await pinNote(currentNote.id);
+                        toast.success("Note pinned");
+                      }
+                      // Reload settings to update isPinned state
+                      const updatedSettings = await notesService.getSettings();
+                      setSettings(updatedSettings);
+                    } catch (error) {
+                      console.error("Failed to pin/unpin note:", error);
+                      toast.error(
+                        `Failed to ${isPinned ? "unpin" : "pin"} note: ${
+                          error instanceof Error ? error.message : "Unknown error"
+                        }`,
+                      );
                     }
-                    // Reload settings to update isPinned state
-                    const updatedSettings = await notesService.getSettings();
-                    setSettings(updatedSettings);
-                  } catch (error) {
-                    console.error("Failed to pin/unpin note:", error);
-                    toast.error(
-                      `Failed to ${isPinned ? "unpin" : "pin"} note: ${
-                        error instanceof Error ? error.message : "Unknown error"
-                      }`,
-                    );
-                  }
-                }}
-              >
-                <PinIcon
-                  className={cn(
-                    "w-5 h-5 stroke-[1.3]",
-                    isPinned && "fill-current",
-                  )}
-                />
-              </IconButton>
-            </Tooltip>
-          )}
-          {currentNote && (
-            <Tooltip content={`Find in note (${mod}${isMac ? "" : "+"}F)`}>
-              <IconButton onClick={openEditorSearch}>
-                <SearchIcon className="w-4.25 h-4.25 stroke-[1.6]" />
-              </IconButton>
-            </Tooltip>
-          )}
-          {currentNote && (
-            <Tooltip
-              content={
-                sourceMode
-                  ? `View Formatted (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}M)`
-                  : `View Markdown Source (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}M)`
-              }
-            >
-              <IconButton onClick={toggleSourceMode}>
-                {sourceMode ? (
-                  <MarkdownOffIcon className="w-4.75 h-4.75 stroke-[1.4]" />
-                ) : (
-                  <MarkdownIcon className="w-4.75 h-4.75 stroke-[1.4]" />
-                )}
-              </IconButton>
-            </Tooltip>
-          )}
-          <DropdownMenu.Root open={copyMenuOpen} onOpenChange={setCopyMenuOpen}>
-            <Tooltip
-              content={`Export (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}C)`}
-            >
-              <DropdownMenu.Trigger asChild>
-                <IconButton>
-                  <ShareIcon className="w-4.25 h-4.25 stroke-[1.6]" />
+                  }}
+                >
+                  <SystemSymbol source={symbols?.[isPinned ? "pin.fill" : "pin"]}>
+                    <PinIcon
+                      className={cn(
+                        "w-5 h-5 stroke-[1.3]",
+                        isPinned && "fill-current",
+                      )}
+                    />
+                  </SystemSymbol>
                 </IconButton>
-              </DropdownMenu.Trigger>
-            </Tooltip>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                className="min-w-35 bg-bg border border-border rounded-md shadow-lg py-1 z-50"
-                sideOffset={5}
-                align="end"
-                onCloseAutoFocus={(e) => {
-                  // Prevent focus returning to trigger button
-                  e.preventDefault();
-                }}
-                onKeyDown={(e) => {
-                  // Stop arrow keys from bubbling to note list navigation
-                  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                    e.stopPropagation();
-                  }
-                }}
+              </Tooltip>
+            )}
+            {currentNote && (
+              <Tooltip content={searchOpen ? "Close search" : `Find in note (${mod}${isMac ? "" : "+"}F)`}>
+                <IconButton
+                  onClick={searchOpen ? resetEditorSearch : openEditorSearch}
+                  aria-label="Find in note"
+                  aria-pressed={searchOpen && !sourceMode}
+                  aria-controls={searchOpen && !sourceMode ? "editor-note-search" : undefined}
+                >
+                  <SystemSymbol source={symbols?.["magnifyingglass"]}>
+                    <SearchIcon className="w-4.25 h-4.25 stroke-[1.6]" />
+                  </SystemSymbol>
+                </IconButton>
+              </Tooltip>
+            )}
+            {currentNote && (
+              <Tooltip
+                content={
+                  sourceMode
+                    ? `View Formatted (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}M)`
+                    : `View Markdown Source (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}M)`
+                }
               >
-                <DropdownMenu.Item
-                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                  onSelect={handleCopyMarkdown}
+                <IconButton
+                  onClick={toggleSourceMode}
+                  aria-label={sourceMode ? "View Formatted" : "View Markdown Source"}
                 >
-                  <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-                  Copy Markdown
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                  onSelect={handleCopyPlainText}
+                  {sourceMode ? (
+                    <MarkdownOffIcon className="w-4.5 h-4.5 stroke-[1.4]" />
+                  ) : (
+                    <MarkdownIcon className="size-4.75 stroke-[1.4]" />
+                  )}
+                </IconButton>
+              </Tooltip>
+            )}
+            <div className="export-menu-anchor relative shrink-0">
+              <DropdownMenu.Root open={copyMenuOpen} onOpenChange={setCopyMenuOpen}>
+                <Tooltip
+                  content={`Export (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}C)`}
                 >
-                  <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-                  Copy Plain Text
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                  onSelect={handleCopyHtml}
+                  <DropdownMenu.Trigger asChild>
+                    <IconButton aria-label="Export">
+                      <SystemSymbol source={symbols?.["square.and.arrow.up"]}>
+                        <ShareIcon className="w-4.25 h-4.25 stroke-[1.6]" />
+                      </SystemSymbol>
+                    </IconButton>
+                  </DropdownMenu.Trigger>
+                </Tooltip>
+                <DropdownMenu.Content
+                  avoidCollisions={false}
+                  className="min-w-35 bg-bg border border-border rounded-md shadow-lg py-1 z-50"
+                  onCloseAutoFocus={(e) => {
+                    // Prevent focus returning to trigger button
+                    e.preventDefault();
+                  }}
+                  onKeyDown={(e) => {
+                    // Stop arrow keys from bubbling to note list navigation
+                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                      e.stopPropagation();
+                    }
+                  }}
                 >
-                  <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-                  Copy HTML
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator className="h-px bg-border my-1" />
-                <DropdownMenu.Item
-                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                  onSelect={handleDownloadPdf}
+                  <DropdownMenu.Item
+                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                    onSelect={handleCopyMarkdown}
+                  >
+                    <SystemSymbol source={symbols?.["doc.on.doc"]}>
+                      <CopyIcon className="w-4.5 h-4.5 stroke-[1.6]" />
+                    </SystemSymbol>
+                    Copy Markdown
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                    onSelect={handleCopyPlainText}
+                  >
+                    <SystemSymbol source={symbols?.["doc.on.doc"]}>
+                      <CopyIcon className="w-4.5 h-4.5 stroke-[1.6]" />
+                    </SystemSymbol>
+                    Copy Plain Text
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                    onSelect={handleCopyHtml}
+                  >
+                    <SystemSymbol source={symbols?.["doc.on.doc"]}>
+                      <CopyIcon className="w-4.5 h-4.5 stroke-[1.6]" />
+                    </SystemSymbol>
+                    Copy HTML
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Separator className="h-px bg-border my-1" />
+                  <DropdownMenu.Item
+                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                    onSelect={handleDownloadPdf}
+                  >
+                    <SystemSymbol source={symbols?.["printer"]}>
+                      <PrinterIcon className="w-4.5 h-4.5 stroke-[1.6]" />
+                    </SystemSymbol>
+                    Print as PDF
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                    onSelect={handleDownloadMarkdown}
+                  >
+                    <SystemSymbol source={symbols?.["arrow.down.document"]}>
+                      <DownloadIcon className="w-4.5 h-4.5 stroke-[1.6]" />
+                    </SystemSymbol>
+                    Export Markdown
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            </div>
+            {onSaveToFolder && (
+              <Tooltip content="Save in Folder">
+                <IconButton
+                  onClick={onSaveToFolder}
+                  aria-label="Save in Folder"
+                  disabled={saveToFolderDisabled}
                 >
-                  <DownloadIcon className="w-4 h-4 stroke-[1.6]" />
-                  Print as PDF
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                  onSelect={handleDownloadMarkdown}
-                >
-                  <DownloadIcon className="w-4 h-4 stroke-[1.6]" />
-                  Export Markdown
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-          {onSaveToFolder && (
-            <Tooltip content="Save in Folder">
-              <IconButton
-                onClick={onSaveToFolder}
-                aria-label="Save in Folder"
-                disabled={saveToFolderDisabled}
-              >
-                {saveToFolderDisabled ? (
-                  <SpinnerIcon className="w-4.25 h-4.25 animate-spin" />
-                ) : (
-                  <FolderPlusIcon className="w-4.25 h-4.25 stroke-[1.6]" />
-                )}
-              </IconButton>
-            </Tooltip>
-          )}
+                  {saveToFolderDisabled ? (
+                    <SpinnerIcon className="w-4.25 h-4.25 animate-spin" />
+                  ) : (
+                    <SystemSymbol source={symbols?.["folder.badge.plus"]}>
+                      <FolderPlusIcon className="w-4.25 h-4.25 stroke-[1.6]" />
+                    </SystemSymbol>
+                  )}
+                </IconButton>
+              </Tooltip>
+            )}
+          </div>
         </div>
-      </div>
 
-      {/* Format Bar – transition only after initial mount to avoid height animation on note load */}
-      <div
-        data-format-bar
-        className={`${focusMode || sourceMode ? "opacity-0 max-h-0 overflow-hidden pointer-events-none" : "opacity-100 max-h-20"} ${hasTransitioned ? `transition-all duration-400 ${needsSidebarDelay ? "delay-200" : ""}` : ""}`}
-      >
-        <FormatBar
-          editor={editor}
-          onAddLink={handleAddLink}
-          onAddBlockMath={handleAddBlockMath}
-          onAddImage={handleAddImage}
-        />
-      </div>
+        {/* Format Bar – transition only after initial mount to avoid height animation on note load */}
+        <div
+          data-format-bar
+          className={`${focusMode || sourceMode ? "opacity-0 max-h-0 overflow-hidden pointer-events-none" : "opacity-100 max-h-20"} ${hasTransitioned ? `transition-all duration-400 ${needsSidebarDelay ? "delay-200" : ""}` : ""}`}
+        >
+          <FormatBar
+            editor={editor}
+            onAddLink={handleAddLink}
+            onAddBlockMath={handleAddBlockMath}
+            onAddImage={handleAddImage}
+          />
+        </div>
+        {searchOpen && !sourceMode && (
+          <div
+            id="editor-note-search"
+            data-editor-search
+            className="pointer-events-none absolute inset-x-2 top-full z-30 mt-2 flex justify-end"
+          >
+            <SearchToolbar
+              inputRef={searchInputRef}
+              query={searchQuery}
+              onChange={handleSearchChange}
+              onNext={goToNextMatch}
+              onPrevious={goToPreviousMatch}
+              onClose={closeEditorSearch}
+              currentMatch={searchMatches.length === 0 ? 0 : currentMatchIndex + 1}
+              totalMatches={searchMatches.length}
+              replaceQuery={replaceQuery}
+              onReplaceChange={setReplaceQuery}
+              onReplace={() => replaceCurrent(replaceQuery)}
+              onReplaceAll={() => replaceAll(replaceQuery)}
+              isReplaceOpen={isReplaceOpen}
+              onToggleReplace={() => setIsReplaceOpen(!isReplaceOpen)}
+            />
+          </div>
+        )}
+      </header>
 
       {/* Editor content area with resize handles overlay */}
       <div data-editor-content-area className="flex-1 relative overflow-hidden">
         {!focusMode && !sourceMode && (
-          <EditorWidthHandles containerRef={scrollContainerRef} />
+          <div data-editor-width-handles className="pointer-events-none absolute inset-x-0 bottom-0 top-0 z-10">
+            <EditorWidthHandles containerRef={scrollContainerRef} />
+          </div>
         )}
         <div
           data-editor-scroll
           ref={scrollContainerRef}
+          onScroll={(event) => setHasScrolledUnderToolbar(event.currentTarget.scrollTop > 1)}
           className="absolute inset-0 overflow-y-auto overflow-x-hidden"
           dir={textDirection}
         >
@@ -2466,8 +2598,7 @@ export function Editor({
                 className="w-full h-full bg-transparent text-text focus:outline-none resize-none px-6 pt-8 pb-24 mx-auto block"
                 style={{
                   maxWidth: "var(--editor-max-width, 48rem)",
-                  fontFamily:
-                    "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, 'Courier New', monospace",
+                  fontFamily: "var(--editor-code-font-family)",
                   fontSize: "0.875em",
                   lineHeight: "var(--editor-line-height)",
                   tabSize: 2,
@@ -2477,42 +2608,6 @@ export function Editor({
             </div>
           ) : (
             <>
-              {searchOpen && (
-                <div className="sticky top-2 z-10 animate-in fade-in slide-in-from-top-4 duration-200 pointer-events-none pr-2 flex justify-end">
-                  <div className="pointer-events-auto">
-                    <SearchToolbar
-                      inputRef={searchInputRef}
-                      query={searchQuery}
-                      onChange={handleSearchChange}
-                      onNext={goToNextMatch}
-                      onPrevious={goToPreviousMatch}
-                      onClose={() => {
-                        setSearchOpen(false);
-                        setSearchQuery("");
-                        setReplaceQuery("");
-                        setIsReplaceOpen(false);
-                        setSearchMatches([]);
-                        setCurrentMatchIndex(0);
-                        // Clear decorations and refocus editor
-                        if (editor) {
-                          updateSearchDecorations([], 0, editor);
-                          editor.commands.focus();
-                        }
-                      }}
-                      currentMatch={
-                        searchMatches.length === 0 ? 0 : currentMatchIndex + 1
-                      }
-                      totalMatches={searchMatches.length}
-                      replaceQuery={replaceQuery}
-                      onReplaceChange={setReplaceQuery}
-                      onReplace={() => replaceCurrent(replaceQuery)}
-                      onReplaceAll={() => replaceAll(replaceQuery)}
-                      isReplaceOpen={isReplaceOpen}
-                      onToggleReplace={() => setIsReplaceOpen(!isReplaceOpen)}
-                    />
-                  </div>
-                </div>
-              )}
               <div
                 className="h-full"
                 onContextMenu={async (e) => {

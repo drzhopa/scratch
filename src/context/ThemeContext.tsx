@@ -3,6 +3,8 @@ import {
   useContext,
   useState,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useCallback,
   type ReactNode,
 } from "react";
@@ -12,7 +14,7 @@ import { SIDEBAR_MIN_PX, SIDEBAR_MAX_PX } from "../lib/sidebar";
 import type {
   ThemeSettings,
   EditorFontSettings,
-  FontFamily,
+  CustomFontFamilies,
   TextDirection,
   EditorWidth,
   CustomColors,
@@ -21,14 +23,10 @@ import type {
 
 type ThemeMode = "light" | "dark" | "system";
 
-// Font family CSS values
-const fontFamilyMap: Record<FontFamily, string> = {
-  "system-sans":
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  serif: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif',
-  monospace:
-    "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, 'Courier New', monospace",
-};
+const systemBodyFont =
+  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+const systemCodeFont =
+  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, 'Courier New', monospace";
 
 // Editor width CSS values for presets
 const editorWidthMap: Record<Exclude<EditorWidth, "custom">, string> = {
@@ -43,10 +41,15 @@ const DEFAULT_CUSTOM_WIDTH_PX = 768;
 
 // Default editor font settings (simplified)
 const defaultEditorFontSettings: Required<EditorFontSettings> = {
-  baseFontFamily: "system-sans",
   baseFontSize: 15,
   boldWeight: 600,
   lineHeight: 1.6,
+};
+
+const defaultCustomFontFamilies: CustomFontFamilies = {
+  bodyFontFamily: "",
+  headingFontFamily: "",
+  codeFontFamily: "",
 };
 
 // Default theme colors (must match App.css :root / .dark values)
@@ -98,6 +101,8 @@ interface ThemeContextType {
   setTheme: (theme: ThemeMode) => void;
   cycleTheme: () => void;
   editorFontSettings: Required<EditorFontSettings>;
+  customFontFamilies: CustomFontFamilies;
+  setCustomFontFamily: (key: keyof CustomFontFamilies, value: string) => void;
   setEditorFontSetting: <K extends keyof EditorFontSettings>(
     key: K,
     value: EditorFontSettings[K]
@@ -137,16 +142,37 @@ interface ThemeProviderProps {
   children: ReactNode;
 }
 
+// Treat the input as one installed font family, including names with punctuation.
+function localFontFamily(name: string, fallback: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return fallback;
+  const escaped = trimmed.replace(/["\\\n\r\f\0]/g, (character) =>
+    "\\" + character.charCodeAt(0).toString(16) + " ",
+  );
+  return '"' + escaped + '", ' + fallback;
+}
+
 // Apply editor font CSS variables (with computed values)
-function applyFontCSSVariables(fonts: Required<EditorFontSettings>) {
+function applyFontCSSVariables(
+  fonts: Required<EditorFontSettings>,
+  custom: CustomFontFamilies,
+) {
   const root = document.documentElement;
-  const fontFamily = fontFamilyMap[fonts.baseFontFamily];
+  const bodyFamily = localFontFamily(custom.bodyFontFamily, systemBodyFont);
   const baseSize = fonts.baseFontSize;
   const boldWeight = fonts.boldWeight;
   const lineHeight = fonts.lineHeight;
 
   // Base font settings
-  root.style.setProperty("--editor-font-family", fontFamily);
+  root.style.setProperty("--editor-font-family", bodyFamily);
+  root.style.setProperty(
+    "--editor-heading-font-family",
+    localFontFamily(custom.headingFontFamily, systemBodyFont),
+  );
+  root.style.setProperty(
+    "--editor-code-font-family",
+    localFontFamily(custom.codeFontFamily, systemCodeFont),
+  );
   root.style.setProperty("--editor-base-font-size", `${baseSize}px`);
   root.style.setProperty("--editor-bold-weight", String(boldWeight));
   root.style.setProperty("--editor-line-height", String(lineHeight));
@@ -180,11 +206,47 @@ function isTextDirection(value: unknown): value is TextDirection {
   return value === "auto" || value === "ltr" || value === "rtl";
 }
 
+// Consumers mount only after the saved theme has been applied by ThemeProvider.
+export function useRevealThemedWindow(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+
+    let revealed = false;
+    let secondFrame = 0;
+    const reveal = () => {
+      if (revealed) return;
+      revealed = true;
+      const color = getComputedStyle(document.documentElement).backgroundColor;
+      const background = parseCssColorToRgb(color) ?? [255, 255, 255];
+      void invoke("reveal_themed_window", { background }).catch((error) => {
+        console.error("Failed to show the Scratch window:", error);
+      });
+    };
+
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(reveal);
+    });
+    // A hidden WebView can suspend animation callbacks. The theme is already applied.
+    const fallback = window.setTimeout(reveal, 100);
+
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+      window.clearTimeout(fallback);
+    };
+  }, [ready]);
+}
+
 export function ThemeProvider({ children }: ThemeProviderProps) {
   const [theme, setThemeState] = useState<ThemeMode>("system");
   const [editorFontSettings, setEditorFontSettings] = useState<
     Required<EditorFontSettings>
   >(defaultEditorFontSettings);
+  const fontSettingsRef = useRef(editorFontSettings);
+  const fontSaveQueue = useRef(Promise.resolve());
+  const [customFontFamilies, setCustomFontFamilies] = useState(defaultCustomFontFamilies);
+  const customFontsRef = useRef(customFontFamilies);
+  const customFontSaveQueue = useRef(Promise.resolve());
   const [textDirection, setTextDirectionState] = useState<TextDirection>("auto");
   const [editorWidth, setEditorWidthState] = useState<EditorWidth>("normal");
   const [interfaceZoom, setInterfaceZoomState] = useState(1.0);
@@ -202,26 +264,35 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       : "light";
   });
 
+  const loadCustomFontFamilies = useCallback(async () => {
+    // A delayed load must not overwrite a font edited while it was in flight.
+    const pendingSave = customFontSaveQueue.current;
+    await pendingSave;
+    const fonts = await invoke<CustomFontFamilies>("get_custom_font_families");
+    if (customFontSaveQueue.current !== pendingSave) return;
+    customFontsRef.current = fonts;
+    setCustomFontFamilies(fonts);
+  }, []);
+
   // Function to load settings from backend
   const loadSettingsFromBackend = useCallback(async () => {
     try {
-      const settings = await getSettings();
+      const [settings] = await Promise.all([
+        getSettings(),
+        loadCustomFontFamilies().catch((error) => console.error("Failed to load custom fonts:", error)),
+      ]);
       if (settings.theme) {
         const mode = settings.theme.mode as ThemeMode;
         if (mode === "light" || mode === "dark" || mode === "system") {
           setThemeState(mode);
         }
       }
-      if (settings.editorFont) {
-        // Filter out null/undefined values to preserve defaults
-        const fontSettings = Object.fromEntries(
-          Object.entries(settings.editorFont).filter(([, v]) => v != null)
-        ) as Partial<EditorFontSettings>;
-        setEditorFontSettings({
-          ...defaultEditorFontSettings,
-          ...fontSettings,
-        });
-      }
+      const fontSettings = Object.fromEntries(
+        Object.entries(settings.editorFont ?? {}).filter(([, value]) => value != null)
+      ) as Partial<EditorFontSettings>;
+      const loadedFonts = { ...defaultEditorFontSettings, ...fontSettings };
+      fontSettingsRef.current = loadedFonts;
+      setEditorFontSettings(loadedFonts);
       if (isTextDirection(settings.textDirection)) {
         setTextDirectionState(settings.textDirection);
       }
@@ -263,7 +334,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     } catch {
       // If settings can't be loaded, use defaults
     }
-  }, []);
+  }, [loadCustomFontFamilies]);
 
   // Reload settings from backend (exposed to context consumers)
   const reloadSettings = useCallback(async () => {
@@ -290,14 +361,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   // Resolve the actual theme to use
   const resolvedTheme = theme === "system" ? systemTheme : theme;
 
-  // Apply theme to document (just toggle dark class)
-  useEffect(() => {
-    const root = document.documentElement;
-    if (resolvedTheme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
   }, [resolvedTheme]);
 
   // Save theme mode to backend
@@ -333,8 +398,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 
   // Apply font CSS variables whenever font settings change
   useEffect(() => {
-    applyFontCSSVariables(editorFontSettings);
-  }, [editorFontSettings]);
+    applyFontCSSVariables(editorFontSettings, customFontFamilies);
+  }, [editorFontSettings, customFontFamilies]);
 
   // Apply layout CSS variables whenever width changes
   useEffect(() => {
@@ -355,45 +420,59 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     const root = document.documentElement;
     root.classList.add("zoom-no-transition");
     root.style.zoom = String(interfaceZoom);
+    root.style.setProperty("--interface-zoom", String(interfaceZoom));
     const raf = requestAnimationFrame(() => {
       root.classList.remove("zoom-no-transition");
     });
     return () => cancelAnimationFrame(raf);
   }, [interfaceZoom]);
 
-  // Save font settings to backend
-  const saveFontSettings = useCallback(
-    async (newFontSettings: Required<EditorFontSettings>) => {
-      try {
-        const settings = await getSettings();
-        await updateSettings({
-          ...settings,
-          editorFont: newFontSettings,
-        });
-      } catch (error) {
-        console.error("Failed to save font settings:", error);
-      }
+  // Serialize typography changes so a slower save cannot overwrite a later one.
+  const saveTypographySettings = useCallback(
+    (changes: Partial<Parameters<typeof updateSettings>[0]>) => {
+      fontSaveQueue.current = fontSaveQueue.current.then(async () => {
+        try {
+          const settings = await getSettings();
+          await updateSettings({ ...settings, ...changes });
+        } catch (error) {
+          console.error("Failed to save typography settings:", error);
+        }
+      });
     },
-    []
+    [],
   );
 
-  // Update a single font setting
   const setEditorFontSetting = useCallback(
     <K extends keyof EditorFontSettings>(
       key: K,
       value: EditorFontSettings[K]
     ) => {
-      setEditorFontSettings((prev) => {
-        const updated = { ...prev, [key]: value };
-        saveFontSettings(updated);
-        return updated;
-      });
+      const updated = { ...fontSettingsRef.current, [key]: value };
+      fontSettingsRef.current = updated;
+      setEditorFontSettings(updated);
+      saveTypographySettings({ editorFont: updated });
     },
-    [saveFontSettings]
+    [saveTypographySettings],
   );
 
-  // Reset font settings to defaults (single atomic save to avoid race conditions)
-  const resetEditorFontSettings = useCallback(async () => {
+  const saveCustomFontFamilies = useCallback((fonts: CustomFontFamilies) => {
+    customFontsRef.current = fonts;
+    setCustomFontFamilies(fonts);
+    customFontSaveQueue.current = customFontSaveQueue.current
+      .then(() => invoke<void>("set_custom_font_families", { fonts }))
+      .catch((error) => console.error("Failed to save custom font families:", error));
+  }, []);
+
+  const setCustomFontFamily = useCallback(
+    (key: keyof CustomFontFamilies, value: string) => {
+      saveCustomFontFamilies({ ...customFontsRef.current, [key]: value });
+    },
+    [saveCustomFontFamilies],
+  );
+
+  const resetEditorFontSettings = useCallback(() => {
+    saveCustomFontFamilies(defaultCustomFontFamilies);
+    fontSettingsRef.current = defaultEditorFontSettings;
     setEditorFontSettings(defaultEditorFontSettings);
     setTextDirectionState("auto");
     setEditorWidthState("normal");
@@ -402,23 +481,17 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     setSidebarWidthPxState(null);
     setCustomColorsLightState({});
     setCustomColorsDarkState({});
-    try {
-      const settings = await getSettings();
-      await updateSettings({
-        ...settings,
-        editorFont: defaultEditorFontSettings,
-        textDirection: "auto",
-        editorWidth: "normal",
-        interfaceZoom: 1.0,
-        customEditorWidthPx: undefined,
-        sidebarWidthPx: undefined,
-        customColorsLight: undefined,
-        customColorsDark: undefined,
-      });
-    } catch (error) {
-      console.error("Failed to reset editor settings:", error);
-    }
-  }, []);
+    saveTypographySettings({
+      editorFont: defaultEditorFontSettings,
+      textDirection: "auto",
+      editorWidth: "normal",
+      interfaceZoom: 1.0,
+      customEditorWidthPx: undefined,
+      sidebarWidthPx: undefined,
+      customColorsLight: undefined,
+      customColorsDark: undefined,
+    });
+  }, [saveCustomFontFamilies, saveTypographySettings]);
 
   // Save and set text direction
   const setTextDirection = useCallback(async (dir: TextDirection) => {
@@ -510,7 +583,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   }, []);
 
   // Apply custom color CSS variable overrides whenever theme or colors change
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     const activeColors = resolvedTheme === "dark" ? customColorsDark : customColorsLight;
     const defaults = defaultThemeColors[resolvedTheme];
@@ -615,6 +688,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
         setTheme,
         cycleTheme,
         editorFontSettings,
+        customFontFamilies,
+        setCustomFontFamily,
         setEditorFontSetting,
         resetEditorFontSettings,
         reloadSettings,

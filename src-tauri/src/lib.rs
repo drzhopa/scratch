@@ -82,7 +82,12 @@ impl Default for ThemeSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorFontSettings {
-    pub base_font_family: Option<String>, // "system-sans" | "serif" | "monospace"
+    #[serde(skip_serializing)]
+    pub body_font_family: Option<String>,
+    #[serde(skip_serializing)]
+    pub heading_font_family: Option<String>,
+    #[serde(skip_serializing)]
+    pub code_font_family: Option<String>,
     pub base_font_size: Option<f32>,      // in px, default 16
     pub bold_weight: Option<i32>,         // 600, 700, 800 for headings and bold
     pub line_height: Option<f32>,         // default 1.6
@@ -96,10 +101,58 @@ pub enum TextDirection {
     Rtl,
 }
 
-// App config (stored in app data directory - just the notes folder path)
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CustomFontFamilies {
+    pub body_font_family: String,
+    pub heading_font_family: String,
+    pub code_font_family: String,
+}
+
+impl CustomFontFamilies {
+    fn from_folder_settings(fonts: &EditorFontSettings) -> Option<Self> {
+        let custom = Self {
+            body_font_family: fonts.body_font_family.clone().unwrap_or_default(),
+            heading_font_family: fonts.heading_font_family.clone().unwrap_or_default(),
+            code_font_family: fonts.code_font_family.clone().unwrap_or_default(),
+        };
+        [
+            &custom.body_font_family,
+            &custom.heading_font_family,
+            &custom.code_font_family,
+        ]
+        .iter()
+        .any(|name| !name.trim().is_empty())
+        .then_some(custom)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DockIconStyle {
+    #[serde(alias = "system")]
+    Light,
+    Dark,
+}
+
+// App config (stored in app data directory)
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     pub notes_folder: Option<String>,
+    pub custom_font_families: Option<CustomFontFamilies>,
+    pub dock_icon_style: Option<DockIconStyle>,
+    #[serde(default, skip_serializing)]
+    pub dark_dock_icon: bool,
+}
+
+impl AppConfig {
+    fn dock_icon_style(&self) -> DockIconStyle {
+        self.dock_icon_style.unwrap_or(if self.dark_dock_icon {
+            DockIconStyle::Dark
+        } else {
+            DockIconStyle::Light
+        })
+    }
 }
 
 // Per-folder settings (stored in .scratch/settings.json within notes folder)
@@ -334,7 +387,7 @@ impl SearchIndex {
 
 // App state with improved structure
 pub struct AppState {
-    pub app_config: RwLock<AppConfig>,  // notes_folder path (stored in app data)
+    pub app_config: RwLock<AppConfig>,  // persisted application preferences
     pub settings: RwLock<Settings>,      // per-folder settings (stored in .scratch/)
     pub notes_cache: RwLock<HashMap<String, NoteMetadata>>,
     pub file_watcher: Mutex<Option<FileWatcherState>>,
@@ -353,6 +406,84 @@ impl Default for AppState {
             debounce_map: Arc::new(Mutex::new(HashMap::new())),
         }
     }
+}
+
+#[derive(Default)]
+struct MainWindowPresentation {
+    ready: bool,
+    requested: bool,
+    action: Option<MainWindowAction>,
+}
+
+enum MainWindowAction {
+    SelectNote(String),
+    #[cfg(target_os = "macos")]
+    OpenSettings,
+}
+
+fn present_main_window(
+    window: &tauri::WebviewWindow,
+    action: Option<MainWindowAction>,
+) -> tauri::Result<()> {
+    window.show()?;
+    if window.is_minimized()? {
+        window.unminimize()?;
+    }
+    window.set_focus()?;
+    match action {
+        Some(MainWindowAction::SelectNote(id)) => window.emit_to("main", "select-note", id),
+        #[cfg(target_os = "macos")]
+        Some(MainWindowAction::OpenSettings) => window.emit_to("main", "open-settings", ()),
+        None => Ok(()),
+    }
+}
+
+fn request_main_window(app: &AppHandle, action: Option<MainWindowAction>) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    let state = app.state::<Mutex<MainWindowPresentation>>();
+    let mut presentation = state.lock().expect("main window presentation lock");
+    if action.is_some() {
+        presentation.action = action;
+    }
+    if !presentation.ready {
+        presentation.requested = true;
+        return Ok(());
+    }
+    let action = presentation.action.take();
+    drop(presentation);
+    present_main_window(&window, action)
+}
+
+#[tauri::command]
+fn reveal_themed_window(
+    window: tauri::WebviewWindow,
+    background: [u8; 3],
+    state: State<Mutex<MainWindowPresentation>>,
+) -> Result<(), String> {
+    let [r, g, b] = background;
+    // The macOS main window must expose its native sidebar material through the WebView.
+    if !cfg!(target_os = "macos") || window.label() != "main" {
+        let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
+    }
+
+    let result = if window.label() == "main" {
+        let mut presentation = state.lock().expect("main window presentation lock");
+        presentation.ready = true;
+        if !std::mem::take(&mut presentation.requested) {
+            return Ok(());
+        }
+        let action = presentation.action.take();
+        drop(presentation);
+        present_main_window(&window, action)
+    } else if window.label().starts_with("preview-") {
+        window.show().and_then(|()| window.set_focus())
+    } else {
+        return Ok(());
+    };
+
+    result.map_err(|error| error.to_string())
 }
 
 // Utility: Sanitize filename from title
@@ -385,7 +516,11 @@ fn ordinal_suffix(day: u32) -> &'static str {
 }
 
 /// Expands template tags in a note name template using local timezone
-fn expand_note_name_template(template: &str) -> String {
+fn expand_note_name_template(
+    template: &str,
+    root_folder: Option<&Path>,
+    target_folder: Option<&str>,
+) -> String {
     use chrono::{Datelike, Local};
 
     let mut result = template.to_string();
@@ -418,29 +553,37 @@ fn expand_note_name_template(template: &str) -> String {
 
     // Note: {counter} is handled in create_note function
 
-    result
+    expand_note_folder_tags(&result, root_folder, target_folder)
 }
 
-/// Extracts a display title from a note ID (filename)
-fn extract_title_from_id(id: &str) -> String {
-    // Get last path component (filename)
-    let filename = id.rsplit('/').next().unwrap_or(id);
+fn expand_note_folder_tags(
+    template: &str,
+    root_folder: Option<&Path>,
+    target_folder: Option<&str>,
+) -> String {
+    static FOLDER_TAGS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\{(folderName|parentFolderName|topFolderName)\}").unwrap()
+    });
 
-    // Convert to display title (replace dashes/underscores with spaces)
-    let title = filename.replace(['-', '_'], " ");
+    let root_name = root_folder.and_then(Path::file_name).unwrap_or_default();
+    let target = target_folder
+        .filter(|path| !path.is_empty())
+        .map(Path::new);
+    let parent_name = target.and_then(Path::file_name).unwrap_or(root_name);
+    // Keep the older folder tags working in templates that already use them.
+    let top_name = target
+        .and_then(|path| path.iter().next())
+        .unwrap_or(root_name);
 
-    // Title case
-    title
-        .split_whitespace()
-        .map(|word| {
-            let mut chars = word.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(first) => first.to_uppercase().to_string() + chars.as_str(),
+    FOLDER_TAGS
+        .replace_all(template, |tag: &regex::Captures<'_>| {
+            match &tag[1] {
+                "folderName" | "parentFolderName" => parent_name,
+                _ => top_name,
             }
+            .to_string_lossy()
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .into_owned()
 }
 
 // Utility: Check if a string is effectively empty
@@ -732,7 +875,7 @@ fn get_search_index_path(app: &AppHandle) -> Result<PathBuf> {
     Ok(app_data.join("search_index"))
 }
 
-// Load app config from disk (notes folder path)
+// Load app config from disk
 fn load_app_config(app: &AppHandle) -> AppConfig {
     let path = match get_app_config_path(app) {
         Ok(p) => p,
@@ -835,19 +978,20 @@ fn initialize_notes_folder(app: &AppHandle, path_buf: &PathBuf, state: &AppState
     // Update app config
     {
         let mut app_config = state.app_config.write().expect("app_config write lock");
-        app_config.notes_folder = Some(normalized_path.clone());
+        let mut updated = app_config.clone();
+        updated.notes_folder = Some(normalized_path.clone());
+        if updated.custom_font_families.is_none() {
+            updated.custom_font_families = settings.editor_font.as_ref()
+                .and_then(CustomFontFamilies::from_folder_settings);
+        }
+        save_app_config(app, &updated).map_err(|e| e.to_string())?;
+        *app_config = updated;
     }
 
     // Update settings in memory
     {
         let mut current_settings = state.settings.write().expect("settings write lock");
         *current_settings = settings;
-    }
-
-    // Save app config to disk
-    {
-        let app_config = state.app_config.read().expect("app_config read lock");
-        save_app_config(app, &app_config).map_err(|e| e.to_string())?;
     }
 
     // Add notes folder to asset protocol scope so images can be served
@@ -1198,7 +1342,8 @@ async fn create_note(target_folder: Option<String>, state: State<'_, AppState>) 
     };
 
     // Expand template tags
-    let expanded = expand_note_name_template(&template);
+    let expanded =
+        expand_note_name_template(&template, Some(&folder_path), target_folder.as_deref());
 
     // Sanitize filename
     let sanitized = sanitize_filename(&expanded);
@@ -1238,8 +1383,8 @@ async fn create_note(target_folder: Option<String>, state: State<'_, AppState>) 
         counter += 1;
     }
 
-    // Extract display title from filename
-    let display_title = extract_title_from_id(&final_id);
+    // Keep the template's punctuation and casing in the initial heading.
+    let display_title = final_id.rsplit('/').next().unwrap_or(&final_id).to_owned();
 
     let content = format!("# {}\n\n", display_title);
     let file_path = abs_path_from_id(&folder_path, &final_id)?;
@@ -1741,6 +1886,107 @@ async fn move_folder(
     Ok(())
 }
 
+#[derive(Serialize)]
+struct InstalledFontFamily {
+    name: String,
+    monospace: bool,
+}
+
+#[tauri::command]
+async fn list_installed_font_families() -> Result<Vec<InstalledFontFamily>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use font_kit::{family_name::FamilyName, properties::Properties, source::SystemSource};
+
+        let source = SystemSource::new();
+        let mut names = source.all_families().map_err(|error| error.to_string())?;
+        names.retain(|name| !name.trim().is_empty() && !name.starts_with('.'));
+        names.sort_unstable();
+        names.dedup();
+
+        Ok(names.into_iter().map(|name| {
+            let monospace = source
+                .select_best_match(&[FamilyName::Title(name.clone())], &Properties::new())
+                .ok()
+                .and_then(|handle| handle.load().ok())
+                .is_some_and(|font| font.is_monospace());
+            InstalledFontFamily { name, monospace }
+        }).collect())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn get_custom_font_families(state: State<AppState>) -> CustomFontFamilies {
+    state.app_config.read().expect("app_config read lock")
+        .custom_font_families.clone().unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_custom_font_families(
+    app: AppHandle,
+    state: State<AppState>,
+    fonts: CustomFontFamilies,
+) -> Result<(), String> {
+    let mut config = state.app_config.write().expect("app_config write lock");
+    let mut updated = config.clone();
+    updated.custom_font_families = Some(fonts);
+    save_app_config(&app, &updated).map_err(|e| e.to_string())?;
+    *config = updated;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_dock_icon_style(state: State<AppState>) -> DockIconStyle {
+    state.app_config.read().expect("app_config read lock").dock_icon_style()
+}
+
+#[tauri::command]
+async fn set_dock_icon_style(app: AppHandle, style: DockIconStyle) -> Result<(), String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let main_app = app.clone();
+    app.run_on_main_thread(move || {
+        let result = (|| {
+            let state = main_app.state::<AppState>();
+            let mut config = state.app_config.write().expect("app_config write lock");
+            let mut updated = config.clone();
+            updated.dock_icon_style = Some(style);
+            apply_dock_icon(style)?;
+            if let Err(error) = save_app_config(&main_app, &updated) {
+                let _ = apply_dock_icon(config.dock_icon_style());
+                return Err(error.to_string());
+            }
+            *config = updated;
+            Ok(())
+        })();
+        let _ = send.send(result);
+    }).map_err(|error| error.to_string())?;
+    receive.await.map_err(|error| error.to_string())?
+}
+
+fn apply_dock_icon(style: DockIconStyle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::AnyThread;
+        use objc2_app_kit::{NSApplication, NSImage};
+        use objc2_foundation::{MainThreadMarker, NSData};
+
+        let main_thread = MainThreadMarker::new()
+            .ok_or("Dock icon must be set on the main thread")?;
+        let application = NSApplication::sharedApplication(main_thread);
+        let png: &[u8] = match style {
+            DockIconStyle::Light => include_bytes!("../icons/icon.png"),
+            DockIconStyle::Dark => include_bytes!("../../src/assets/scratch-icon-dark.png"),
+        };
+        let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png))
+            .ok_or("Could not decode the Dock icon")?;
+        unsafe { application.setApplicationIconImage(Some(&image)) };
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = style;
+    Ok(())
+}
+
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Settings {
     state.settings.read().expect("settings read lock").clone()
@@ -1803,8 +2049,14 @@ async fn write_file(path: String, contents: Vec<u8>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn preview_note_name(template: String) -> Result<String, String> {
-    let expanded = expand_note_name_template(&template);
+fn preview_note_name(template: String, state: State<'_, AppState>) -> Result<String, String> {
+    let folder = state
+        .app_config
+        .read()
+        .expect("app_config read lock")
+        .notes_folder
+        .clone();
+    let expanded = expand_note_name_template(&template, folder.as_deref().map(Path::new), None);
     let sanitized = sanitize_filename(&expanded);
 
     // Show first note name (with counter as 1 if present)
@@ -2010,10 +2262,7 @@ async fn import_file_to_folder(
     }
 
     // Tell the main window to select the imported note and focus it
-    let _ = app.emit_to("main", "select-note", &metadata.id);
-    if let Some(main_window) = app.get_webview_window("main") {
-        let _ = main_window.set_focus();
-    }
+    let _ = request_main_window(&app, Some(MainWindowAction::SelectNote(metadata.id.clone())));
 
     Ok(metadata)
 }
@@ -3539,11 +3788,7 @@ fn try_select_in_notes_folder(app: &AppHandle, path: &Path) -> bool {
         None => return false,
     };
 
-    let _ = app.emit_to("main", "select-note", note_id);
-    if let Some(main_window) = app.get_webview_window("main") {
-        let _ = main_window.show();
-        let _ = main_window.set_focus();
-    }
+    let _ = request_main_window(app, Some(MainWindowAction::SelectNote(note_id)));
     true
 }
 
@@ -3587,25 +3832,15 @@ fn create_preview_window(app: &AppHandle, file_path: &str) -> Result<(), String>
         .inner_size(800.0, 600.0)
         .min_inner_size(400.0, 300.0)
         .resizable(true)
-        .decorations(true);
+        .decorations(true)
+        .visible(false);
 
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    let window = builder
-        .build()
-        .map_err(|e| format!("Failed to create preview window: {}", e))?;
-
-    // Focus the preview window so it appears on top of the main window.
-    // Use a short delay because during cold start the main window may steal
-    // focus after its WebView finishes loading.
-    let win = window.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        let _ = win.set_focus();
-    });
+    builder.build().map_err(|e| format!("Failed to create preview window: {e}"))?;
 
     Ok(())
 }
@@ -3663,19 +3898,13 @@ fn handle_cli_args(app: &AppHandle, args: &[String], cwd: &str) -> bool {
                     eprintln!("Failed to initialize notes folder {:?}: {}", canonical, e);
                 }
             }
-            if let Some(main_window) = app.get_webview_window("main") {
-                let _ = main_window.show();
-                let _ = main_window.set_focus();
-            }
+            let _ = request_main_window(app, None);
         }
     }
 
     // If no files were opened, show and focus the main window
     if !opened_file {
-        if let Some(main_window) = app.get_webview_window("main") {
-            let _ = main_window.show();
-            let _ = main_window.set_focus();
-        }
+        let _ = request_main_window(app, None);
     }
 
     opened_preview
@@ -3706,12 +3935,65 @@ fn enable_webview_spellcheck_defaults() {
     }
 }
 
+#[tauri::command]
+fn prefers_reduced_transparency() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn settings_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+
+    let menu = Menu::default(app)?;
+    // Tauri's default macOS menu starts with the application submenu.
+    if let Some(MenuItemKind::Submenu(application)) = menu.items()?.first() {
+        let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("Cmd+,"))?;
+        let separator = PredefinedMenuItem::separator(app)?;
+        application.insert_items(&[&settings, &separator], 2)?;
+    }
+    Ok(menu)
+}
+
+#[cfg(target_os = "macos")]
+fn open_settings_window(app: &AppHandle) -> Result<()> {
+    app.show()?;
+    if app.get_webview_window("main").is_some() {
+        request_main_window(app, Some(MainWindowAction::OpenSettings))?;
+    } else {
+        let mut config = app.config().app.windows.iter()
+            .find(|window| window.label == "main")
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("Missing main window configuration"))?;
+        config.url = WebviewUrl::App("index.html?view=settings".into());
+        config.visible = false;
+        WebviewWindowBuilder::from_config(app, &config)?.build()?;
+        request_main_window(app, None)?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "macos")]
     enable_webview_spellcheck_defaults();
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(settings_app_menu).on_menu_event(|app, event| {
+        if event.id() == "open-settings" {
+            if let Err(error) = open_settings_window(app) {
+                eprintln!("Failed to open settings: {error}");
+            }
+        }
+    });
+
+    let app = builder
+        .manage(Mutex::new(MainWindowPresentation::default()))
         // Single-instance: forward CLI args from subsequent launches to the running instance
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             handle_cli_args(app, &args, &cwd);
@@ -3722,8 +4004,13 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            // Load app config on startup (contains notes folder path)
+            // Load app config on startup
             let mut app_config = load_app_config(app.handle());
+            let icon_style = app_config.dock_icon_style();
+            app_config.dock_icon_style = Some(icon_style);
+            if let Err(error) = apply_dock_icon(icon_style) {
+                eprintln!("Failed to restore the Dock icon: {error}");
+            }
 
             // Normalize legacy/invalid saved paths (e.g. file:// URI from older builds)
             if let Some(saved_path) = app_config.notes_folder.clone() {
@@ -3753,6 +4040,18 @@ pub fn run() {
             } else {
                 Settings::default()
             };
+
+            // Import custom font names from the active folder on upgrade.
+            if app_config.custom_font_families.is_none() {
+                if let Some(fonts) = settings.editor_font.as_ref()
+                    .and_then(CustomFontFamilies::from_folder_settings)
+                {
+                    app_config.custom_font_families = Some(fonts);
+                    if let Err(error) = save_app_config(app.handle(), &app_config) {
+                        eprintln!("Failed to save migrated font settings: {error}");
+                    }
+                }
+            }
 
             // Initialize search index if notes folder is set
             let ignored_dirs = get_effective_ignored_dirs(&settings);
@@ -3799,31 +4098,29 @@ pub fn run() {
                 false
             };
 
-            if let Some(main_window) = app.get_webview_window("main") {
-                let has_notes_folder = app
-                    .state::<AppState>()
-                    .app_config
-                    .read()
-                    .expect("app_config read lock")
-                    .notes_folder
-                    .is_some();
+            let has_notes_folder = app
+                .state::<AppState>()
+                .app_config
+                .read()
+                .expect("app_config read lock")
+                .notes_folder
+                .is_some();
 
-                if opened_preview && has_notes_folder {
-                    // Existing user: notes folder is configured and a standalone preview
-                    // was opened. Close the hidden main window so only the preview is visible.
-                    let _ = main_window.hide();
-                } else {
-                    // Show the main window when:
-                    // - No standalone preview was opened (normal launch), OR
-                    // - No notes folder is configured yet (new user needs FolderPicker
-                    //   for onboarding, even if a preview is also showing).
-                    let _ = main_window.show();
-                }
+            // Keep the library hidden when launching an existing user's standalone file.
+            if opened_preview && has_notes_folder {
+                let state = app.state::<Mutex<MainWindowPresentation>>();
+                state.lock().expect("main window presentation lock").requested = false;
+            } else {
+                request_main_window(app.handle(), None)?;
             }
 
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                let state = window.app_handle().state::<Mutex<MainWindowPresentation>>();
+                *state.lock().expect("main window presentation lock") = MainWindowPresentation::default();
+            }
             // Handle drag-and-drop of .md files onto any window
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 let app = window.app_handle();
@@ -3838,6 +4135,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            reveal_themed_window,
             get_notes_folder,
             set_notes_folder,
             list_notes,
@@ -3852,7 +4150,13 @@ pub fn run() {
             move_note,
             move_folder,
             get_settings,
+            get_dock_icon_style,
+            set_dock_icon_style,
+            prefers_reduced_transparency,
             update_settings,
+            list_installed_font_families,
+            get_custom_font_families,
+            set_custom_font_families,
             update_git_enabled,
             preview_note_name,
             write_file,

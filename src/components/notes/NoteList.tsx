@@ -1,5 +1,4 @@
 import { useCallback, useMemo, memo, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { useNotes } from "../../context/NotesContext";
 import {
@@ -16,17 +15,9 @@ import {
 import { cleanTitle } from "../../lib/utils";
 import * as notesService from "../../services/notes";
 import { FolderTreeView } from "./FolderTreeView";
-import {
-  PinIcon,
-  CopyIcon,
-  TrashIcon,
-} from "../icons";
+import { PinnedSection } from "./PinnedSection";
+import { NoteContextMenu } from "./SidebarContextMenu";
 import type { Settings } from "../../types/note";
-
-const menuItemClass =
-  "px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2 rounded-sm";
-
-const menuSeparatorClass = "h-px bg-border my-1";
 
 function formatDate(timestamp: number): string {
   const date = new Date(timestamp * 1000);
@@ -70,10 +61,10 @@ interface NoteItemProps {
   preview?: string;
   modified: number;
   isSelected: boolean;
-  isPinned: boolean;
   onSelect: (id: string) => void;
   depth?: number;
   showFolderPrefix?: boolean;
+  pinnedShortcut?: boolean;
 }
 
 export const NoteItem = memo(function NoteItem({
@@ -82,10 +73,10 @@ export const NoteItem = memo(function NoteItem({
   preview,
   modified,
   isSelected,
-  isPinned,
   onSelect,
   depth,
   showFolderPrefix = true,
+  pinnedShortcut = false,
 }: NoteItemProps) {
   const ref = useRef<HTMLDivElement>(null);
   const handleClick = useCallback(() => onSelect(id), [onSelect, id]);
@@ -106,6 +97,23 @@ export const NoteItem = memo(function NoteItem({
       : `${folder}/`
     : preview;
 
+  if (pinnedShortcut) {
+    return (
+      <button
+        type="button"
+        data-pinned-note-id={id}
+        data-sidebar-tree-row
+        aria-current={isSelected ? "true" : undefined}
+        onClick={handleClick}
+        className={`block w-full truncate rounded-md pl-8 pr-2 text-left text-sm text-text focus-visible:outline-1 focus-visible:outline-text-muted ${
+          isSelected ? "bg-bg-emphasis" : "hover:bg-bg-muted"
+        }`}
+      >
+        <span data-sidebar-row-optical-center>{cleanTitle(title)}</span>
+      </button>
+    );
+  }
+
   return (
     <div
       ref={ref}
@@ -116,7 +124,6 @@ export const NoteItem = memo(function NoteItem({
         subtitle={displayPreview}
         meta={formatDate(modified)}
         isSelected={isSelected}
-        isPinned={isPinned}
         onClick={handleClick}
       />
     </div>
@@ -137,6 +144,7 @@ interface NoteItemWithMenuProps {
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
   onRefreshSettings: () => Promise<void> | void;
+  pinnedShortcut?: boolean;
 }
 
 const NoteItemWithMenu = memo(function NoteItemWithMenu({
@@ -152,6 +160,7 @@ const NoteItemWithMenu = memo(function NoteItemWithMenu({
   onDuplicate,
   onDelete,
   onRefreshSettings,
+  pinnedShortcut,
 }: NoteItemWithMenuProps) {
   const handlePin = useCallback(async () => {
     try {
@@ -161,18 +170,6 @@ const NoteItemWithMenu = memo(function NoteItemWithMenu({
       console.error("Failed to pin/unpin note:", error);
     }
   }, [id, isPinned, onPin, onUnpin, onRefreshSettings]);
-
-  const handleCopyFilepath = useCallback(async () => {
-    try {
-      const folder = await notesService.getNotesFolder();
-      if (folder) {
-        const filepath = `${folder}/${id}.md`;
-        await invoke("copy_to_clipboard", { text: filepath });
-      }
-    } catch (error) {
-      console.error("Failed to copy filepath:", error);
-    }
-  }, [id]);
 
   return (
     <ContextMenu.Root>
@@ -184,49 +181,25 @@ const NoteItemWithMenu = memo(function NoteItemWithMenu({
             preview={preview}
             modified={modified}
             isSelected={isSelected}
-            isPinned={isPinned}
             onSelect={onSelect}
+            pinnedShortcut={pinnedShortcut}
           />
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content className="min-w-44 bg-bg border border-border rounded-md shadow-lg py-1 z-50">
-          <ContextMenu.Item className={menuItemClass} onSelect={handlePin}>
-            <PinIcon className="w-4 h-4 stroke-[1.6]" />
-            {isPinned ? "Unpin" : "Pin"}
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItemClass}
-            onSelect={() => onDuplicate(id)}
-          >
-            <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-            Duplicate
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItemClass}
-            onSelect={handleCopyFilepath}
-          >
-            <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-            Copy Filepath
-          </ContextMenu.Item>
-          <ContextMenu.Separator className={menuSeparatorClass} />
-          <ContextMenu.Item
-            className={
-              menuItemClass +
-              " text-red-500 hover:text-red-500 focus:text-red-500"
-            }
-            onSelect={() => onDelete(id)}
-          >
-            <TrashIcon className="w-4 h-4 stroke-[1.6]" />
-            Delete
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
+      <NoteContextMenu
+        id={id}
+        isPinned={isPinned}
+        onTogglePin={handlePin}
+        onDuplicate={() => onDuplicate(id)}
+        onDelete={() => onDelete(id)}
+      />
     </ContextMenu.Root>
   );
 });
 
 interface NoteListProps {
+  initialSettings: Settings | null;
+  initialFolders: string[];
   multiSelectedNoteIds: Set<string>;
   setMultiSelectedNoteIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   lastClickedNoteId: string | null;
@@ -234,6 +207,8 @@ interface NoteListProps {
 }
 
 export function NoteList({
+  initialSettings,
+  initialFolders,
   multiSelectedNoteIds,
   setMultiSelectedNoteIds,
   lastClickedNoteId,
@@ -254,7 +229,7 @@ export function NoteList({
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<string | null>(null);
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(initialSettings);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Load settings when notes change
@@ -333,6 +308,37 @@ export function NoteList({
   const foldersEnabled = settings?.foldersEnabled === true;
   const isSearching = searchQuery.trim().length > 0;
 
+  const pinnedNotes = useMemo(
+    () => notes.filter((note) => pinnedIds.has(note.id)),
+    [notes, pinnedIds],
+  );
+  const openPinnedNote = (id: string) => {
+    setMultiSelectedNoteIds(new Set([id]));
+    setLastClickedNoteId(id);
+    void selectNote(id, { expandFolder: false });
+  };
+  const pinnedSection = !isSearching && pinnedNotes.length > 0 && (
+    <PinnedSection>
+      {pinnedNotes.map((note) => (
+        <NoteItemWithMenu
+          key={note.id}
+          id={note.id}
+          title={note.title}
+          modified={note.modified}
+          isSelected={selectedNoteId === note.id}
+          isPinned
+          pinnedShortcut
+          onSelect={openPinnedNote}
+          onPin={pinNote}
+          onUnpin={unpinNote}
+          onDuplicate={duplicateNote}
+          onDelete={openDeleteDialogForNote}
+          onRefreshSettings={refreshSettings}
+        />
+      ))}
+    </PinnedSection>
+  );
+
   if (isLoading && notes.length === 0) {
     return (
       <div className="p-4 text-center text-text-muted select-none">
@@ -362,8 +368,9 @@ export function NoteList({
     return (
       <>
         <FolderTreeView
+          pinnedSection={pinnedSection}
           pinnedIds={pinnedIds}
-          settings={settings}
+          initialFolders={initialFolders}
           multiSelectedNoteIds={multiSelectedNoteIds}
           setMultiSelectedNoteIds={setMultiSelectedNoteIds}
           lastClickedNoteId={lastClickedNoteId}
@@ -385,7 +392,7 @@ export function NoteList({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={handleDeleteConfirm}>
+              <AlertDialogAction variant="destructive" onClick={handleDeleteConfirm}>
                 Delete
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -401,9 +408,10 @@ export function NoteList({
         ref={containerRef}
         tabIndex={0}
         data-note-list
-        className="group/notelist flex flex-col gap-1 p-1.5 outline-none"
+        className="group/notelist flex flex-col gap-0.5 p-1.5 outline-none"
       >
-        {displayItems.map((item) => (
+        {pinnedSection}
+        {displayItems.filter((item) => isSearching || !pinnedIds.has(item.id)).map((item) => (
           <NoteItemWithMenu
             key={item.id}
             id={item.id}
@@ -434,7 +442,7 @@ export function NoteList({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteConfirm}>
+            <AlertDialogAction variant="destructive" onClick={handleDeleteConfirm}>
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

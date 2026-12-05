@@ -77,10 +77,6 @@ export function GeneralSettingsSection() {
         const settings = await invoke<Settings>("get_settings");
         const template = settings.defaultNoteName || "Untitled";
         setNoteTemplate(template);
-
-        // Update preview
-        const preview = await invoke<string>("preview_note_name", { template });
-        setPreviewNoteName(preview);
       } catch (error) {
         console.error("Failed to load template:", error);
       }
@@ -90,20 +86,24 @@ export function GeneralSettingsSection() {
 
   // Update preview when template changes (debounced)
   useEffect(() => {
+    let active = true;
     const updatePreview = async () => {
       try {
         const preview = await invoke<string>("preview_note_name", {
           template: noteTemplate,
         });
-        setPreviewNoteName(preview);
+        if (active) setPreviewNoteName(preview);
       } catch (error) {
-        setPreviewNoteName("Invalid template");
+        if (active) setPreviewNoteName("Invalid template");
       }
     };
 
     const timer = setTimeout(updatePreview, 300);
-    return () => clearTimeout(timer);
-  }, [noteTemplate]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [noteTemplate, notesFolder]);
 
   const handleSaveTemplate = async () => {
     try {
@@ -689,13 +689,13 @@ export function GeneralSettingsSection() {
             />
           </div>
           <div className="text-2xs text-text-muted font-mono p-2 rounded-md bg-bg-muted mb-4">
-            Preview: {previewNoteName}
+            Preview in notes root: {previewNoteName}
           </div>
 
           {/* Template Tags Reference */}
           <details className="text-sm">
             <summary className="cursor-pointer text-text-muted hover:text-text select-none flex items-center gap-1 font-medium">
-              <ChevronRightIcon className="w-3.5 h-3.5 stroke-2 transition-transform [[open]>&]:rotate-90" />
+              <ChevronRightIcon className="w-3.5 h-3.5 stroke-2 transition-transform [[open]_&]:rotate-90" />
               Add template tags to your name
             </summary>
             <div className="mt-2 space-y-1.5 pl-2 text-text-muted">
@@ -722,6 +722,8 @@ export function GeneralSettingsSection() {
                 <span>Sun</span>
                 <code>{"{dayOrdinal}"}</code>
                 <span>15th</span>
+                <code>{"{parentFolderName}"}</code>
+                <span>Drafts</span>
                 <code>{"{counter}"}</code>
                 <span>1, 2, 3...</span>
               </div>

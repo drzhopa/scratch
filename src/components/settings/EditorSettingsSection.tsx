@@ -1,13 +1,18 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { useTheme, defaultThemeColors } from "../../context/ThemeContext";
 import { Button, CodeCopyButton, IconButton, Input, Select } from "../ui";
 import { ColorPicker } from "../ui/ColorPicker";
+import { FontPicker } from "./FontPicker";
+import { AppIconSettings } from "./AppIconSettings";
+import { isMac } from "../../lib/platform";
 import type {
-  FontFamily,
   TextDirection,
   EditorWidth,
   ThemeColorKey,
 } from "../../types/note";
 import { ChevronRightIcon, EyeIcon, MinusIcon, PlusIcon } from "../icons";
+import { SystemSymbol, systemSymbols } from "../icons/SystemSymbol";
 import { cn } from "../../lib/utils";
 
 // Human-readable labels for theme color keys, grouped logically
@@ -41,19 +46,22 @@ const editorWidthOptions: { value: EditorWidth; label: string }[] = [
   { value: "custom", label: "Custom" },
 ];
 
-// Font family options
-const fontFamilyOptions: { value: FontFamily; label: string }[] = [
-  { value: "system-sans", label: "Sans" },
-  { value: "serif", label: "Serif" },
-  { value: "monospace", label: "Mono" },
-];
+interface InstalledFontFamily {
+  name: string;
+  monospace: boolean;
+}
 
-// Bold weight options (medium excluded for monospace)
+const customFontFields = [
+  { key: "headingFontFamily", label: "Heading font", defaultLabel: "System default" },
+  { key: "bodyFontFamily", label: "Body font", defaultLabel: "System default" },
+  { key: "codeFontFamily", label: "Monospace font", defaultLabel: "System monospace" },
+] as const;
+
 const boldWeightOptions = [
-  { value: 500, label: "Medium", excludeForMonospace: true },
-  { value: 600, label: "Semibold", excludeForMonospace: false },
-  { value: 700, label: "Bold", excludeForMonospace: false },
-  { value: 800, label: "Extra Bold", excludeForMonospace: false },
+  { value: 500, label: "Medium" },
+  { value: 600, label: "Semibold" },
+  { value: 700, label: "Bold" },
+  { value: 800, label: "Extra Bold" },
 ];
 
 export function AppearanceSettingsSection() {
@@ -62,6 +70,8 @@ export function AppearanceSettingsSection() {
     resolvedTheme,
     setTheme,
     editorFontSettings,
+    customFontFamilies,
+    setCustomFontFamily,
     setEditorFontSetting,
     resetEditorFontSettings,
     textDirection,
@@ -79,6 +89,21 @@ export function AppearanceSettingsSection() {
     resetAllCustomColors,
   } = useTheme();
 
+  const [installedFonts, setInstalledFonts] = useState<InstalledFontFamily[] | null>(null);
+  const [fontListError, setFontListError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    invoke<InstalledFontFamily[]>("list_installed_font_families")
+      .then((fonts) => {
+        if (active) setInstalledFonts(fonts.sort((a, b) => a.name.localeCompare(b.name)));
+      })
+      .catch(() => {
+        if (active) setFontListError(true);
+      });
+    return () => { active = false; };
+  }, []);
+
   // Validated numeric change handler
   const handleNumericChange = (
     field: "baseFontSize" | "lineHeight",
@@ -94,28 +119,13 @@ export function AppearanceSettingsSection() {
 
   // Check if settings differ from defaults
   const hasCustomFonts =
-    editorFontSettings.baseFontFamily !== "system-sans" ||
+    customFontFields.some(({ key }) => customFontFamilies[key] !== "") ||
     editorFontSettings.baseFontSize !== 15 ||
     editorFontSettings.boldWeight !== 600 ||
     editorFontSettings.lineHeight !== 1.6 ||
     textDirection !== "auto" ||
     editorWidth !== "normal" ||
     Math.round(interfaceZoom * 100) !== 100;
-
-  // Filter weight options based on font family
-  const isMonospace = editorFontSettings.baseFontFamily === "monospace";
-  const availableWeightOptions = boldWeightOptions.filter(
-    (opt) => !isMonospace || !opt.excludeForMonospace,
-  );
-
-  // Handle font family change - bump up weight if needed
-  const handleFontFamilyChange = (newFamily: FontFamily) => {
-    setEditorFontSetting("baseFontFamily", newFamily);
-    // If switching to monospace and current weight is medium, bump to semibold
-    if (newFamily === "monospace" && editorFontSettings.boldWeight === 500) {
-      setEditorFontSetting("boldWeight", 600);
-    }
-  };
 
   return (
     <div className="space-y-8 py-8">
@@ -179,6 +189,13 @@ export function AppearanceSettingsSection() {
       {/* Divider */}
       <div className="border-t border-border border-dashed" />
 
+      {isMac && (
+        <>
+          <AppIconSettings />
+          <div className="border-t border-border border-dashed" />
+        </>
+      )}
+
       {/* Typography Section */}
       <section>
         <div className="flex items-baseline justify-between mb-3">
@@ -191,23 +208,30 @@ export function AppearanceSettingsSection() {
         </div>
 
         <div className="rounded-[10px] border border-border pl-4 py-3 pr-3 space-y-2">
-          {/* Font Family */}
-          <div className="flex items-center justify-between">
-            <label className="text-sm text-text font-medium">Font</label>
-            <Select
-              value={editorFontSettings.baseFontFamily}
-              onChange={(e) =>
-                handleFontFamilyChange(e.target.value as FontFamily)
-              }
-              className="w-40"
-            >
-              {fontFamilyOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-          </div>
+          {customFontFields.map(({ key, label, defaultLabel }) => {
+            const families = (installedFonts ?? [])
+              .filter((font) => key !== "codeFontFamily" || font.monospace)
+              .map(({ name }) => name);
+            return (
+              <div key={key} className="flex items-center justify-between gap-3">
+                <label id={`${key}-label`} htmlFor={key} className="text-sm text-text font-medium">
+                  {label}
+                </label>
+                <FontPicker
+                  id={key}
+                  value={customFontFamilies[key]}
+                  defaultLabel={defaultLabel}
+                  families={families}
+                  onChange={(font) => setCustomFontFamily(key, font)}
+                />
+              </div>
+            );
+          })}
+          {fontListError && (
+            <p role="status" className="text-xs text-text-muted">
+              Could not load installed fonts.
+            </p>
+          )}
 
           {/* Base Font Size */}
           <div className="flex items-center justify-between">
@@ -236,7 +260,7 @@ export function AppearanceSettingsSection() {
               }
               className="w-40"
             >
-              {availableWeightOptions.map((opt) => (
+              {boldWeightOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -358,22 +382,15 @@ export function AppearanceSettingsSection() {
         {/* Preview */}
         <div className="mt-3 relative">
           <div className="absolute top-3 left-4 flex items-center text-sm font-medium text-text-muted/70 gap-1">
-            <EyeIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+            <SystemSymbol source={systemSymbols?.eye}>
+              <EyeIcon className="size-4.5 stroke-[1.5]" />
+            </SystemSymbol>
             <span>Preview</span>
           </div>
           <div className="border border-border rounded-[10px] bg-bg p-6 pt-20 max-h-160 overflow-hidden rounded-t-lg">
             <div
               className="prose prose-lg dark:prose-invert max-w-xl mx-auto"
               dir={textDirection}
-              style={{
-                fontFamily:
-                  editorFontSettings.baseFontFamily === "system-sans"
-                    ? "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-                    : editorFontSettings.baseFontFamily === "serif"
-                      ? "ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif"
-                      : "ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, 'DejaVu Sans Mono', monospace",
-                fontSize: `${editorFontSettings.baseFontSize}px`,
-              }}
             >
               <h1>Kibble Maximization Protocol</h1>
               <p>
@@ -490,7 +507,7 @@ function ColorsExpandable({
   return (
     <details className={cn("text-sm", className)}>
       <summary className="cursor-pointer text-text-muted hover:text-text select-none flex items-center gap-1 font-medium">
-        <ChevronRightIcon className="w-3.5 h-3.5 stroke-2 transition-transform [[open]>&]:rotate-90" />
+        <ChevronRightIcon className="w-3.5 h-3.5 stroke-2 transition-transform [[open]_&]:rotate-90" />
         {label}
         {hasAnyCustom && (
           <Button

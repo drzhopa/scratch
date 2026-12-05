@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckIcon, XIcon } from "../icons";
+import { SystemSymbol, systemSymbols } from "../icons/SystemSymbol";
 import { IconButton } from "../ui";
 
 export interface BlockMathEditorProps {
@@ -57,7 +58,9 @@ export const BlockMathEditor = ({
           size="xs"
           variant="ghost"
         >
-          <CheckIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+          <SystemSymbol source={systemSymbols?.checkmark}>
+            <CheckIcon className="size-4.5 stroke-[1.5]" />
+          </SystemSymbol>
         </IconButton>
         <IconButton
           type="button"

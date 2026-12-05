@@ -51,6 +51,7 @@ import {
   FolderPlusIcon,
   KeyboardIcon,
 } from "../icons";
+import { SystemSymbol, systemSymbols } from "../icons/SystemSymbol";
 import { mod, shift } from "../../lib/platform";
 import type { AiProvider } from "../../services/ai";
 
@@ -475,7 +476,11 @@ export function CommandPalette({
       {
         id: "theme-light",
         label: `Switch Theme to Light Mode`,
-        icon: <SwatchIcon className="w-4.5 h-4.5 stroke-[1.5]" />,
+        icon: (
+          <SystemSymbol source={systemSymbols?.["sun.max"]}>
+            <SwatchIcon className="size-4.5 stroke-[1.5]" />
+          </SystemSymbol>
+        ),
         action: () => {
           setTheme("light");
           onClose();
@@ -484,7 +489,11 @@ export function CommandPalette({
       {
         id: "theme-dark",
         label: `Switch Theme to Dark Mode`,
-        icon: <SwatchIcon className="w-4.5 h-4.5 stroke-[1.5]" />,
+        icon: (
+          <SystemSymbol source={systemSymbols?.["moon"]}>
+            <SwatchIcon className="size-4.5 stroke-[1.5]" />
+          </SystemSymbol>
+        ),
         action: () => {
           setTheme("dark");
           onClose();
@@ -776,7 +785,7 @@ export function CommandPalette({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteConfirm}>
+            <AlertDialogAction variant="destructive" onClick={handleDeleteConfirm}>
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

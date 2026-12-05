@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from "react";
 import { CheckIcon, XIcon, LinkOffIcon } from "../icons";
+import { SystemSymbol, systemSymbols } from "../icons/SystemSymbol";
 import { Input, IconButton } from "../ui";
 
 export interface LinkEditorProps {
@@ -102,7 +103,9 @@ export const LinkEditor = ({
           size="xs"
           variant="ghost"
         >
-          <CheckIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+          <SystemSymbol source={systemSymbols?.checkmark}>
+            <CheckIcon className="size-4.5 stroke-[1.5]" />
+          </SystemSymbol>
         </IconButton>
         {hasExistingLink && (
           <IconButton

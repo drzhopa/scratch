@@ -21,28 +21,22 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../ui";
-import { invoke } from "@tauri-apps/api/core";
 import {
-  ChevronRightIcon,
-  ChevronDownIcon,
+  ClosedFolderIcon,
+  FolderIcon,
   AddNoteIcon,
   FolderPlusIcon,
   PencilIcon,
   TrashIcon,
-  NoteIcon,
-  PinIcon,
-  CopyIcon,
   ArrowUpIcon,
 } from "../icons";
+import { SystemSymbol, systemSymbols } from "../icons/SystemSymbol";
+import { NoteContextMenu, SidebarMenuIcon, menuItemClass, menuSeparatorClass } from "./SidebarContextMenu";
 import * as notesService from "../../services/notes";
-import type { FolderNode, NoteMetadata, Settings } from "../../types/note";
+import type { FolderNode, NoteMetadata } from "../../types/note";
 
 const STORAGE_KEY = "scratch:collapsedFolders";
 
-const menuItemClass =
-  "px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2 rounded-sm";
-
-const menuSeparatorClass = "h-px bg-border my-1";
 
 function loadCollapsedFolders(): Set<string> {
   try {
@@ -132,17 +126,6 @@ const FileItem = memo(function FileItem({
     }
   }, [note.id, isPinned, onPin, onUnpin]);
 
-  const handleCopyFilepath = useCallback(async () => {
-    try {
-      const folder = await notesService.getNotesFolder();
-      if (folder) {
-        await invoke("copy_to_clipboard", { text: `${folder}/${note.id}.md` });
-      }
-    } catch (error) {
-      console.error("Failed to copy filepath:", error);
-    }
-  }, [note.id]);
-
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
@@ -155,94 +138,46 @@ const FileItem = memo(function FileItem({
           }}
           {...attributes}
           {...listeners}
-          className={`flex items-center gap-1.5 py-1.5 cursor-pointer rounded-md select-none transition-colors ${
+          data-sidebar-tree-row
+          className={`flex items-center gap-1.5 cursor-pointer rounded-md select-none transition-colors ${
             isDragging
               ? "opacity-40"
               : isOver
                 ? "bg-accent/10 ring-1 ring-accent"
                 : isSelected &&
                     (!focusedItemKey || focusedItemKey === `note:${note.id}`)
-                  ? "bg-bg-muted group-focus/notelist:ring-1 group-focus/notelist:ring-text-muted"
+                  ? "bg-bg-emphasis group-focus/notelist:ring-1 group-focus/notelist:ring-text-muted"
                   : isMultiSelected
                     ? "bg-bg-muted"
                     : "hover:bg-bg-muted"
           }`}
-          style={{ paddingLeft: `${depth * 12 + 8}px`, paddingRight: "8px" }}
+          style={{ paddingLeft: depth ? `${depth * 12 + 18}px` : "8px", paddingRight: "8px" }}
           onClick={handleClick}
           role="button"
           tabIndex={-1}
         >
-          {isPinned ? (
-            <PinIcon className="w-4 h-4 stroke-[1.6] fill-current text-text-muted shrink-0" />
-          ) : (
-            <NoteIcon className="w-4 h-4 stroke-[1.6] opacity-50 shrink-0" />
-          )}
-          <span className="text-sm text-text truncate">
+          <span data-sidebar-row-optical-center className="text-sm text-text truncate">
             {cleanTitle(note.title)}
           </span>
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content className="min-w-44 bg-bg border border-border rounded-md shadow-lg py-1 z-50">
-          <ContextMenu.Item className={menuItemClass} onSelect={handlePin}>
-            <PinIcon className="w-4 h-4 stroke-[1.6]" />
-            {isPinned ? "Unpin" : "Pin"}
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItemClass}
-            onSelect={() =>
-              void onDuplicate(note.id).catch((err) =>
-                toast.error(`Failed to duplicate: ${err?.message || err}`),
-              )
-            }
-          >
-            <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-            Duplicate
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItemClass}
-            onSelect={handleCopyFilepath}
-          >
-            <CopyIcon className="w-4 h-4 stroke-[1.6]" />
-            Copy Filepath
-          </ContextMenu.Item>
-          {noteParentFolder && onMoveToParent && (
-            <>
-              <ContextMenu.Separator className={menuSeparatorClass} />
-              <ContextMenu.Item
-                className={menuItemClass}
-                onSelect={() => {
-                  const parentOfParent = noteParentFolder.includes("/")
-                    ? noteParentFolder.substring(
-                        0,
-                        noteParentFolder.lastIndexOf("/"),
-                      )
-                    : "";
-                  void Promise.resolve(
-                    onMoveToParent(note.id, parentOfParent),
-                  ).catch((err) =>
-                    toast.error(`Failed to move: ${err?.message || err}`),
-                  );
-                }}
-              >
-                <ArrowUpIcon className="w-4 h-4 stroke-[1.6]" />
-                Move to Parent Folder
-              </ContextMenu.Item>
-            </>
-          )}
-          <ContextMenu.Separator className={menuSeparatorClass} />
-          <ContextMenu.Item
-            className={
-              menuItemClass +
-              " text-red-500 hover:text-red-500 focus:text-red-500"
-            }
-            onSelect={() => onDelete(note.id)}
-          >
-            <TrashIcon className="w-4 h-4 stroke-[1.6]" />
-            Delete
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
+      <NoteContextMenu
+        id={note.id}
+        isPinned={isPinned}
+        onTogglePin={handlePin}
+        onDuplicate={() =>
+          void onDuplicate(note.id).catch((err) =>
+            toast.error(`Failed to duplicate: ${err?.message || err}`),
+          )
+        }
+        onDelete={() => onDelete(note.id)}
+        onMoveToParent={noteParentFolder && onMoveToParent ? () => {
+          const parentOfParent = noteParentFolder.substring(0, noteParentFolder.lastIndexOf("/"));
+          void Promise.resolve(onMoveToParent(note.id, parentOfParent)).catch((err) =>
+            toast.error(`Failed to move: ${err?.message || err}`),
+          );
+        } : undefined}
+      />
     </ContextMenu.Root>
   );
 });
@@ -253,6 +188,7 @@ interface FolderItemProps {
   collapsedFolders: Set<string>;
   onToggleCollapse: (path: string) => void;
   selectedNoteId: string | null;
+  selectedFolderPath: string | null;
   pinnedIds: Set<string>;
   multiSelectedNoteIds: Set<string>;
   onNoteClick: (id: string, event: React.MouseEvent) => void;
@@ -275,6 +211,7 @@ const FolderItemComponent = memo(function FolderItem({
   collapsedFolders,
   onToggleCollapse,
   selectedNoteId,
+  selectedFolderPath,
   pinnedIds,
   multiSelectedNoteIds,
   onNoteClick,
@@ -293,6 +230,7 @@ const FolderItemComponent = memo(function FolderItem({
   const isCollapsed = collapsedFolders.has(folder.path);
   const noteCount = countNotesInFolder(folder);
   const isEmpty = noteCount === 0 && folder.children.length === 0;
+  const isSelected = !isCollapsed && selectedFolderPath === folder.path;
   const isFocused = focusedItemKey === `folder:${folder.path}`;
 
   const handleClick = useCallback(() => {
@@ -321,28 +259,37 @@ const FolderItemComponent = memo(function FolderItem({
           ref={setDragRef}
           {...attributes}
           {...listeners}
-          className={isDragging ? "opacity-40" : ""}
+          className={`flex flex-col gap-0.5 ${isDragging ? "opacity-40" : ""}`}
         >
           <div
             ref={setDropRef}
-            className={`flex items-center gap-1.5 py-1.5 cursor-pointer rounded-md select-none transition-colors ${
+            data-sidebar-tree-row
+            className={`flex items-center gap-1.5 cursor-pointer rounded-md select-none text-text transition-colors ${
               isOver
                 ? "bg-accent/10 ring-1 ring-accent"
-                : isFocused
-                  ? "bg-bg-muted/50 ring-1 ring-text-muted/30"
-                  : "hover:bg-bg-muted"
+                : isSelected
+                  ? "bg-bg-emphasis"
+                  : isFocused
+                    ? "hover:bg-bg-muted group-focus/notelist:bg-bg-muted/50 group-focus/notelist:ring-1 group-focus/notelist:ring-text-muted/30"
+                    : "hover:bg-bg-muted"
             }`}
             style={{ paddingLeft: `${depth * 12 + 8}px`, paddingRight: "8px" }}
             onClick={handleClick}
             role="button"
+            aria-expanded={!isCollapsed}
+            aria-current={isSelected || undefined}
             tabIndex={-1}
           >
-            {isCollapsed ? (
-              <ChevronRightIcon className="w-4 h-4 stroke-[1.6] text-text-muted/60 shrink-0" />
-            ) : (
-              <ChevronDownIcon className="w-4 h-4 stroke-[1.6] text-text-muted/60 shrink-0" />
-            )}
-            <span className="text-sm text-text-muted truncate">
+            <span aria-hidden="true" className="flex size-4 shrink-0">
+              {isCollapsed ? (
+                <SystemSymbol source={systemSymbols?.folder} className="size-full">
+                  <ClosedFolderIcon className="size-full stroke-[1.6]" />
+                </SystemSymbol>
+              ) : (
+                <FolderIcon className="size-full stroke-[1.6]" />
+              )}
+            </span>
+            <span data-sidebar-row-optical-center className="text-sm truncate">
               {folder.name}
             </span>
           </div>
@@ -357,6 +304,7 @@ const FolderItemComponent = memo(function FolderItem({
                   collapsedFolders={collapsedFolders}
                   onToggleCollapse={onToggleCollapse}
                   selectedNoteId={selectedNoteId}
+                  selectedFolderPath={selectedFolderPath}
                   focusedItemKey={focusedItemKey}
                   pinnedIds={pinnedIds}
                   multiSelectedNoteIds={multiSelectedNoteIds}
@@ -373,7 +321,7 @@ const FolderItemComponent = memo(function FolderItem({
                   onMoveFolderToParent={onMoveFolderToParent}
                 />
               ))}
-              {folder.notes.map((note) => (
+              {folder.notes.filter((note) => !pinnedIds.has(note.id)).map((note) => (
                 <FileItem
                   key={note.id}
                   note={note}
@@ -392,8 +340,9 @@ const FolderItemComponent = memo(function FolderItem({
               ))}
               {isEmpty && (
                 <div
-                  className="text-sm text-text-muted/50 py-1 select-none"
-                  style={{ paddingLeft: `${(depth + 1) * 12 + 24}px` }}
+                  data-sidebar-tree-row
+                  className="text-sm text-text-muted/50 select-none"
+                  style={{ paddingLeft: `${depth * 12 + 30}px` }}
                 >
                   Empty
                 </div>
@@ -408,14 +357,14 @@ const FolderItemComponent = memo(function FolderItem({
             className={menuItemClass}
             onSelect={() => onCreateNoteHere(folder.path)}
           >
-            <AddNoteIcon className="w-4 h-4 stroke-[1.6]" />
+            <SidebarMenuIcon name="square.and.pencil" fallback={AddNoteIcon} />
             New Note
           </ContextMenu.Item>
           <ContextMenu.Item
             className={menuItemClass}
             onSelect={() => onNewSubfolder(folder.path)}
           >
-            <FolderPlusIcon className="w-4 h-4 stroke-[1.6]" />
+            <SidebarMenuIcon name="folder.badge.plus" fallback={FolderPlusIcon} />
             New Subfolder
           </ContextMenu.Item>
           <ContextMenu.Separator className={menuSeparatorClass} />
@@ -426,7 +375,7 @@ const FolderItemComponent = memo(function FolderItem({
               onRenameFolder(folder.path, parts[parts.length - 1]);
             }}
           >
-            <PencilIcon className="w-4 h-4 stroke-[1.6]" />
+            <SidebarMenuIcon name="pencil" fallback={PencilIcon} />
             Rename
           </ContextMenu.Item>
           {folder.path.includes("/") && (
@@ -451,7 +400,7 @@ const FolderItemComponent = memo(function FolderItem({
                   );
                 }}
               >
-                <ArrowUpIcon className="w-4 h-4 stroke-[1.6]" />
+                <SidebarMenuIcon name="arrow.up" fallback={ArrowUpIcon} />
                 Move to Parent Folder
               </ContextMenu.Item>
             </>
@@ -464,7 +413,7 @@ const FolderItemComponent = memo(function FolderItem({
             }
             onSelect={() => onDeleteFolder(folder.path)}
           >
-            <TrashIcon className="w-4 h-4 stroke-[1.6]" />
+            <SidebarMenuIcon name="trash" fallback={TrashIcon} />
             Delete Folder
           </ContextMenu.Item>
         </ContextMenu.Content>
@@ -474,8 +423,9 @@ const FolderItemComponent = memo(function FolderItem({
 });
 
 interface FolderTreeViewProps {
+  pinnedSection: React.ReactNode;
   pinnedIds: Set<string>;
-  settings: Settings | null;
+  initialFolders: string[];
   multiSelectedNoteIds: Set<string>;
   setMultiSelectedNoteIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   lastClickedNoteId: string | null;
@@ -483,8 +433,9 @@ interface FolderTreeViewProps {
 }
 
 export function FolderTreeView({
+  pinnedSection,
   pinnedIds,
-  settings: _settings,
+  initialFolders,
   multiSelectedNoteIds,
   setMultiSelectedNoteIds,
   lastClickedNoteId,
@@ -493,7 +444,9 @@ export function FolderTreeView({
   const {
     notes,
     selectedNoteId,
+    selectedFolderPath,
     selectNote,
+    selectFolder,
     createNoteInFolder,
     createFolder,
     deleteFolder,
@@ -518,7 +471,7 @@ export function FolderTreeView({
   const [noteDeleteDialogOpen, setNoteDeleteDialogOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [knownFolders, setKnownFolders] = useState<string[]>([]);
+  const [knownFolders, setKnownFolders] = useState(initialFolders);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Load known folders from disk (includes empty folders)
@@ -535,11 +488,16 @@ export function FolderTreeView({
   }, [collapsedFolders]);
 
   const tree = useMemo(
-    () => buildFolderTree(notes, pinnedIds, knownFolders),
-    [notes, pinnedIds, knownFolders],
+    () => buildFolderTree(notes, knownFolders),
+    [notes, knownFolders],
   );
 
+  const [focusedItemKey, setFocusedItemKey] = useState<string | null>(null);
+
   const handleToggleCollapse = useCallback((path: string) => {
+    const opening = collapsedFolders.has(path);
+    selectFolder(opening ? path : null);
+    setFocusedItemKey(`folder:${path}`);
     setCollapsedFolders((prev) => {
       const next = new Set(prev);
       if (next.has(path)) {
@@ -549,7 +507,7 @@ export function FolderTreeView({
       }
       return next;
     });
-  }, []);
+  }, [collapsedFolders, selectFolder]);
 
   // Expand a folder and all its ancestors
   const expandFolder = useCallback((folderPath: string) => {
@@ -663,8 +621,10 @@ export function FolderTreeView({
 
   // Flat list of visible items for keyboard navigation
   const visibleItems = useMemo(
-    () => getVisibleItems(tree, pinnedIds, collapsedFolders),
-    [tree, pinnedIds, collapsedFolders],
+    () => getVisibleItems(tree, collapsedFolders).filter(
+      (item) => item.type !== "note" || !pinnedIds.has(item.id),
+    ),
+    [tree, collapsedFolders, pinnedIds],
   );
 
   // Visible note IDs in order (for Shift+Click range computation)
@@ -738,7 +698,6 @@ export function FolderTreeView({
   );
 
   // Track which item is focused for keyboard nav (separate from note selection)
-  const [focusedItemKey, setFocusedItemKey] = useState<string | null>(null);
 
   // Sync focused item when note selection changes
   useEffect(() => {
@@ -752,6 +711,7 @@ export function FolderTreeView({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("[data-pinned-section]")) return;
       if (
         e.key !== "ArrowDown" &&
         e.key !== "ArrowUp" &&
@@ -794,6 +754,8 @@ export function FolderTreeView({
         setFocusedItemKey(itemKey(item));
         if (item.type === "note") {
           selectNote(item.id);
+        } else {
+          selectFolder(collapsedFolders.has(item.path) ? null : item.path);
         }
       } else if (e.key === "Enter") {
         if (currentIndex < 0) return;
@@ -809,8 +771,10 @@ export function FolderTreeView({
     },
     [
       visibleItems,
+      collapsedFolders,
       focusedItemKey,
       selectNote,
+      selectFolder,
       handleToggleCollapse,
       multiSelectedNoteIds,
       setMultiSelectedNoteIds,
@@ -836,16 +800,6 @@ export function FolderTreeView({
     return () => window.removeEventListener("focus-note-list", handleFocus);
   }, [focusedItemKey, visibleItems, selectedNoteId]);
 
-  // Separate pinned and unpinned root notes
-  const pinnedRootNotes = useMemo(
-    () => tree.rootNotes.filter((n) => pinnedIds.has(n.id)),
-    [tree.rootNotes, pinnedIds],
-  );
-  const unpinnedRootNotes = useMemo(
-    () => tree.rootNotes.filter((n) => !pinnedIds.has(n.id)),
-    [tree.rootNotes, pinnedIds],
-  );
-
   return (
     <>
       <div
@@ -856,24 +810,7 @@ export function FolderTreeView({
         className="group/notelist flex flex-col gap-0.5 p-1.5 outline-none"
         onKeyDown={handleKeyDown}
       >
-        {/* Pinned root notes */}
-        {pinnedRootNotes.map((note) => (
-          <FileItem
-            key={note.id}
-            note={note}
-            depth={0}
-            isSelected={selectedNoteId === note.id}
-            isMultiSelected={multiSelectedNoteIds.has(note.id)}
-            isPinned={true}
-            onNoteClick={handleNoteClick}
-            onPin={pinNote}
-            onUnpin={unpinNote}
-            onDuplicate={duplicateNote}
-            onDelete={openDeleteNoteDialog}
-            focusedItemKey={focusedItemKey}
-          />
-        ))}
-
+        {pinnedSection}
         {/* Folders */}
         {tree.folders.map((folder) => (
           <FolderItemComponent
@@ -883,6 +820,7 @@ export function FolderTreeView({
             collapsedFolders={collapsedFolders}
             onToggleCollapse={handleToggleCollapse}
             selectedNoteId={selectedNoteId}
+            selectedFolderPath={selectedFolderPath}
             focusedItemKey={focusedItemKey}
             pinnedIds={pinnedIds}
             multiSelectedNoteIds={multiSelectedNoteIds}
@@ -900,15 +838,14 @@ export function FolderTreeView({
           />
         ))}
 
-        {/* Unpinned root notes */}
-        {unpinnedRootNotes.map((note) => (
+        {tree.rootNotes.filter((note) => !pinnedIds.has(note.id)).map((note) => (
           <FileItem
             key={note.id}
             note={note}
             depth={0}
             isSelected={selectedNoteId === note.id}
             isMultiSelected={multiSelectedNoteIds.has(note.id)}
-            isPinned={false}
+            isPinned={pinnedIds.has(note.id)}
             onNoteClick={handleNoteClick}
             onPin={pinNote}
             onUnpin={unpinNote}
@@ -932,6 +869,7 @@ export function FolderTreeView({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              variant="destructive"
               disabled={isDeleting}
               onClick={(e) => {
                 e.preventDefault();
@@ -981,6 +919,7 @@ export function FolderTreeView({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              variant="destructive"
               disabled={isDeleting}
               onClick={(e) => {
                 e.preventDefault();

@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "sonner";
+import { useRevealThemedWindow } from "../../context/ThemeContext";
 import { Editor, type PreviewModeData } from "../editor/Editor";
 import * as filesService from "../../services/files";
 
@@ -11,6 +12,8 @@ interface PreviewAppProps {
 
 export function PreviewApp({ filePath }: PreviewAppProps) {
   const [content, setContent] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  useRevealThemedWindow(!isLoading);
   const [title, setTitle] = useState("");
   const [modified, setModified] = useState(0);
   const [hasExternalChanges, setHasExternalChanges] = useState(false);
@@ -30,7 +33,8 @@ export function PreviewApp({ filePath }: PreviewAppProps) {
       .catch((error) => {
         console.error("Failed to load file:", error);
         toast.error(`Failed to load file: ${error}`);
-      });
+      })
+      .finally(() => setIsLoading(false));
   }, [filePath]);
 
   // Listen for window focus to detect external changes
@@ -173,6 +177,16 @@ export function PreviewApp({ filePath }: PreviewAppProps) {
       setIsSaving(false);
     }
   }, [filePath]);
+
+  if (isLoading) return null;
+
+  if (content === null) {
+    return (
+      <div className="flex h-full items-center justify-center bg-bg text-sm text-text-muted">
+        Could not open this file.
+      </div>
+    );
+  }
 
   const previewData: PreviewModeData = {
     content,

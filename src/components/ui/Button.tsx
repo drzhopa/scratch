@@ -3,7 +3,7 @@ import { cn } from "../../lib/utils";
 
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "default" | "secondary" | "ghost" | "outline" | "link";
+  variant?: "primary" | "default" | "secondary" | "ghost" | "outline" | "link" | "destructive";
   size?: "xs" | "sm" | "md" | "lg" | "xl";
 }
 
@@ -23,6 +23,7 @@ const buttonVariants = {
   outline:
     "border border-border bg-transparent hover:bg-bg-muted text-text rounded-md",
   link: "text-text-muted hover:text-text underline-offset-4 hover:underline",
+  destructive: "bg-red-700 text-white hover:bg-red-800 rounded-md",
 };
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(

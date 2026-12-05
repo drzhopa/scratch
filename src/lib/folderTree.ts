@@ -7,7 +7,6 @@ export interface FolderTreeData {
 
 export function buildFolderTree(
   notes: NoteMetadata[],
-  pinnedIds: Set<string>,
   knownFolders?: string[],
 ): FolderTreeData {
   const rootNotes: NoteMetadata[] = [];
@@ -53,12 +52,7 @@ export function buildFolderTree(
 
   function sortNode(node: FolderNode) {
     node.children.sort((a, b) => a.name.localeCompare(b.name));
-    node.notes.sort((a, b) => {
-      const ap = pinnedIds.has(a.id);
-      const bp = pinnedIds.has(b.id);
-      if (ap !== bp) return ap ? -1 : 1;
-      return b.modified - a.modified;
-    });
+    node.notes.sort((a, b) => b.modified - a.modified);
     node.children.forEach(sortNode);
   }
 
@@ -68,13 +62,7 @@ export function buildFolderTree(
   topLevelFolders.sort((a, b) => a.name.localeCompare(b.name));
   topLevelFolders.forEach(sortNode);
 
-  // Sort root notes: pinned first, then by modified desc
-  rootNotes.sort((a, b) => {
-    const ap = pinnedIds.has(a.id);
-    const bp = pinnedIds.has(b.id);
-    if (ap !== bp) return ap ? -1 : 1;
-    return b.modified - a.modified;
-  });
+  rootNotes.sort((a, b) => b.modified - a.modified);
 
   return { rootNotes, folders: topLevelFolders };
 }
@@ -86,17 +74,9 @@ export type TreeItem =
 /** Build a flat list of visible tree items in DFS order (for keyboard navigation). */
 export function getVisibleItems(
   tree: FolderTreeData,
-  pinnedIds: Set<string>,
   collapsedFolders: Set<string>,
 ): TreeItem[] {
   const items: TreeItem[] = [];
-
-  // Pinned root notes first
-  for (const note of tree.rootNotes) {
-    if (pinnedIds.has(note.id)) {
-      items.push({ type: "note", id: note.id });
-    }
-  }
 
   // Folders (recursive DFS)
   function walkFolder(folder: FolderNode) {
@@ -114,11 +94,8 @@ export function getVisibleItems(
     walkFolder(folder);
   }
 
-  // Unpinned root notes
   for (const note of tree.rootNotes) {
-    if (!pinnedIds.has(note.id)) {
-      items.push({ type: "note", id: note.id });
-    }
+    items.push({ type: "note", id: note.id });
   }
 
   return items;

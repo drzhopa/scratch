@@ -6,6 +6,7 @@
 
 /* Theme color tokens - Light mode (default) */
 :root {
+  --app-titlebar-height: 2.375rem;
   --color-bg: #ffffff;
   --color-bg-secondary: #fafaf9;
   --color-bg-muted: rgba(28, 25, 23, 0.06);
@@ -21,6 +22,9 @@
   --editor-font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
+  --editor-heading-font-family: var(--editor-font-family);
+  --editor-code-font-family:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, "Courier New", monospace;
   --editor-base-font-size: 16px;
   --editor-bold-weight: 700;
   --editor-line-height: 1.6;
@@ -145,6 +149,102 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Keep the export popup anchored to its button at any interface zoom. */
+.export-menu-anchor > [data-radix-popper-content-wrapper] {
+  position: absolute !important;
+  inset: calc(100% + 5px) 0 auto auto !important;
+  transform: none !important;
+}
+
+[data-editor-toolbar] {
+  background-color: var(--color-bg);
+}
+
+@media screen {
+  [data-editor-scroll-under-toolbar] {
+    --editor-toolbar-height: calc(var(--app-titlebar-height) + 2.3125rem);
+  }
+
+  [data-editor-scroll-under-toolbar] [data-editor-content-area] {
+    margin-block-start: calc(-1 * var(--editor-toolbar-height));
+  }
+
+  [data-editor-scroll-under-toolbar] [data-editor-scroll] {
+    padding-block-start: var(--editor-toolbar-height);
+    scroll-padding-block-start: var(--editor-toolbar-height);
+  }
+
+  [data-editor-scroll-under-toolbar] [data-editor-width-handles] {
+    top: var(--editor-toolbar-height);
+  }
+}
+
+@media screen {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    [data-editor-toolbar][data-scrolled] {
+      background: var(--editor-toolbar-glass, linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--color-bg) 96%, transparent),
+        color-mix(in srgb, var(--color-bg) 91%, transparent) 78%,
+        color-mix(in srgb, var(--color-bg) 84%, transparent)
+      ));
+      -webkit-backdrop-filter: var(--editor-toolbar-blur, blur(12px));
+      backdrop-filter: var(--editor-toolbar-blur, blur(12px));
+    }
+  }
+
+  /* Main content paints its own opaque surface. Sidebars expose the AppKit material. */
+  :root:has([data-native-sidebar]),
+  [data-native-sidebar] {
+    background-color: transparent;
+  }
+
+  [data-native-sidebar] [data-sidebar-surface] {
+    background-color: var(
+      --sidebar-surface,
+      color-mix(in srgb, var(--color-bg-secondary) var(--sidebar-tint, 45%), transparent)
+    );
+  }
+
+  :root[data-reduced-transparency] {
+    --editor-toolbar-glass: var(--color-bg);
+    --editor-toolbar-blur: none;
+    --sidebar-surface: var(--color-bg-secondary);
+  }
+}
+
+/* Keep labels legible if Scratch and the native material use opposite appearances. */
+@media screen and (prefers-color-scheme: light) {
+  :root.dark {
+    --sidebar-tint: 82%;
+  }
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root:not(.dark) {
+    --sidebar-tint: 82%;
+  }
+}
+
+@media screen and (prefers-reduced-transparency: reduce) {
+  :root {
+    --editor-toolbar-glass: var(--color-bg);
+    --editor-toolbar-blur: none;
+    --sidebar-surface: var(--color-bg-secondary);
+  }
+}
+
+/* Keep rows in the Pinned section and folder tree on the same vertical grid. */
+[data-sidebar-tree-row] {
+  padding-block: 0.125rem;
+}
+
+/* Center the painted glyphs within the row without moving the hit area. */
+[data-sidebar-row-optical-center] {
+  position: relative;
+  inset-block-start: -0.5px;
+}
+
 /* Text and image selection highlight */
 ::selection {
   background-color: var(--color-selection);
@@ -205,6 +305,7 @@ body {
 
 /* Smooth theme transitions */
 html {
+  background-color: var(--color-bg);
   color-scheme: light;
 }
 
@@ -340,9 +441,9 @@ html.dark {
   color: var(--color-text);
 }
 
-/* Headings - all use the same font family with computed sizes */
+/* Headings share a font family and use computed sizes */
 .prose h1 {
-  font-family: var(--editor-font-family);
+  font-family: var(--editor-heading-font-family);
   font-size: var(--editor-h1-size);
   font-weight: var(--editor-bold-weight);
   line-height: 1.2;
@@ -351,7 +452,7 @@ html.dark {
 }
 
 .prose h2 {
-  font-family: var(--editor-font-family);
+  font-family: var(--editor-heading-font-family);
   font-size: var(--editor-h2-size);
   font-weight: var(--editor-bold-weight);
   line-height: 1.3;
@@ -360,7 +461,7 @@ html.dark {
 }
 
 .prose h3 {
-  font-family: var(--editor-font-family);
+  font-family: var(--editor-heading-font-family);
   font-size: var(--editor-h3-size);
   font-weight: var(--editor-bold-weight);
   line-height: 1.3;
@@ -369,7 +470,7 @@ html.dark {
 }
 
 .prose h4 {
-  font-family: var(--editor-font-family);
+  font-family: var(--editor-heading-font-family);
   font-size: var(--editor-h4-size);
   font-weight: var(--editor-bold-weight);
   line-height: 1.3;
@@ -379,7 +480,7 @@ html.dark {
 
 .prose h5,
 .prose h6 {
-  font-family: var(--editor-font-family);
+  font-family: var(--editor-heading-font-family);
   font-size: var(--editor-h5-size);
   font-weight: var(--editor-bold-weight);
   line-height: 1.3;
@@ -395,6 +496,10 @@ html.dark {
 }
 
 /* Code blocks and inline code */
+.prose :where(code, pre):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+  font-family: var(--editor-code-font-family);
+}
+
 .prose :where(code):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
   color: var(--color-code);
   background-color: var(--color-bg-muted);
@@ -921,6 +1026,17 @@ table.not-prose th > * {
 table.not-prose td,
 table.not-prose th {
   position: relative;
+}
+
+/* Use viewport coordinates for positioning and zoom only the visible tooltip. */
+.tooltip-coordinates {
+  zoom: calc(1 / var(--interface-zoom, 1));
+}
+
+.tooltip-surface {
+  zoom: var(--interface-zoom, 1);
+  max-width: calc(var(--radix-tooltip-content-available-width, 100vw) / var(--interface-zoom, 1));
+  overflow-wrap: anywhere;
 }
 
 /* Radix UI tooltip animations */

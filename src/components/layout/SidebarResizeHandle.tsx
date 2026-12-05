@@ -20,7 +20,7 @@ function applyWidthVar(px: number | null) {
  * Supports pointer drag to resize, keyboard arrow keys (Shift = large step), and double-click to reset width.
  */
 export function SidebarResizeHandle() {
-  const { sidebarWidthPx, setSidebarWidthPx, setSidebarWidthLive } = useTheme();
+  const { interfaceZoom, sidebarWidthPx, setSidebarWidthPx, setSidebarWidthLive } = useTheme();
 
   const [isDragging, setIsDragging] = useState(false);
   const [currentWidth, setCurrentWidth] = useState(0);
@@ -28,6 +28,8 @@ export function SidebarResizeHandle() {
   const dragState = useRef<{
     startX: number;
     initialWidth: number;
+    zoom: number;
+    width: number;
     moved: boolean;
   } | null>(null);
 
@@ -62,30 +64,33 @@ export function SidebarResizeHandle() {
       dragState.current = {
         startX: e.clientX,
         initialWidth,
+        zoom: interfaceZoom,
+        width: initialWidth,
         moved: false,
       };
       setIsDragging(true);
       setCurrentWidth(initialWidth);
       document.documentElement.classList.add("sidebar-no-transition");
     },
-    [sidebarWidthPx],
+    [interfaceZoom, sidebarWidthPx],
   );
 
   /** Updates the CSS variable live during drag without persisting. */
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
       if (!dragState.current) return;
-      const { startX, initialWidth, moved } = dragState.current;
+      const { startX, initialWidth, zoom, moved } = dragState.current;
 
       const delta = e.clientX - startX;
       if (!moved && Math.abs(delta) < DRAG_THRESHOLD_PX) return;
       dragState.current.moved = true;
 
-      const newWidth = initialWidth + delta;
+      const newWidth = initialWidth + delta / zoom;
       const clamped = Math.round(
         Math.min(Math.max(newWidth, SIDEBAR_MIN_PX), SIDEBAR_MAX_PX),
       );
 
+      dragState.current.width = clamped;
       setSidebarWidthLive(clamped);
       setCurrentWidth(clamped);
     },
@@ -96,19 +101,19 @@ export function SidebarResizeHandle() {
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (!dragState.current) return;
-      const { moved } = dragState.current;
+      const { moved, width } = dragState.current;
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
       document.documentElement.classList.remove("sidebar-no-transition");
 
       // A stationary click must not persist: the two clicks of a double-click
       // reset would otherwise issue settings writes that race the reset itself
       if (moved) {
-        setSidebarWidthPx(currentWidth);
+        setSidebarWidthPx(width);
       }
       dragState.current = null;
       setIsDragging(false);
     },
-    [currentWidth, setSidebarWidthPx],
+    [setSidebarWidthPx],
   );
 
   /** Aborts the drag on pointer cancel, restoring the last persisted width. */

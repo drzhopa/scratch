@@ -32,3 +32,6 @@ src-tauri/gen/
 
 # Release artifacts
 latest.json
+
+# SF Symbols rendered locally by AppKit during development and builds
+/src/components/icons/system-symbols.json

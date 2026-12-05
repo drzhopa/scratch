@@ -13,7 +13,9 @@ import {
 import { useNotes } from "../../context/NotesContext";
 import { NoteList } from "../notes/NoteList";
 import { Footer } from "./Footer";
+import { SidebarHeader } from "./SidebarHeader";
 import { IconButton, Input } from "../ui";
+import { SystemSymbol, systemSymbols as symbols } from "../icons/SystemSymbol";
 import {
   PlusIcon,
   XIcon,
@@ -23,15 +25,17 @@ import {
   FolderPlusIcon,
   NoteIcon,
 } from "../icons";
-import { mod, shift, isMac, isWindows } from "../../lib/platform";
-import * as notesService from "../../services/notes";
+import { mod, shift, isMac } from "../../lib/platform";
+import type { Settings } from "../../types/note";
 import { FolderNameDialog } from "../notes/FolderNameDialog";
 
 interface SidebarProps {
+  initialSettings: Settings | null;
+  initialFolders: string[];
   onOpenSettings?: () => void;
 }
 
-export function Sidebar({ onOpenSettings }: SidebarProps) {
+export function Sidebar({ initialSettings, initialFolders, onOpenSettings }: SidebarProps) {
   const {
     createNote,
     createFolder,
@@ -48,7 +52,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [folderDialogParent, setFolderDialogParent] = useState("");
-  const [foldersEnabled, setFoldersEnabled] = useState(true);
+  const foldersEnabled = initialSettings?.foldersEnabled === true;
   const [dragLabel, setDragLabel] = useState<string | null>(null);
   const [dragCount, setDragCount] = useState(1);
   const [multiSelectedNoteIds, setMultiSelectedNoteIds] = useState<Set<string>>(new Set());
@@ -164,16 +168,6 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
     },
     [moveNote, moveFolder],
   );
-
-  // Load folders setting
-  useEffect(() => {
-    notesService.getSettings().then((s) => {
-      setFoldersEnabled(s.foldersEnabled === true);
-    }).catch((error) => {
-      console.error("Failed to load settings:", error);
-      setFoldersEnabled(false);
-    });
-  }, []);
 
   // Sync input with search query
   useEffect(() => {
@@ -310,79 +304,75 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
       onDragEnd={handleDragEnd}
       onDragCancel={() => setDragLabel(null)}
     >
-    <div className="relative w-full h-full bg-bg-secondary border-r border-border flex flex-col select-none">
-      {/* Drag region */}
-      {!isWindows && <div className="h-11 shrink-0" data-tauri-drag-region></div>}
-      <div className={`flex items-center justify-between pl-4 pr-3 pb-2 border-b border-border shrink-0${isWindows ? " pt-2" : ""}`}>
-        <div className="flex items-center gap-1">
-          <div className="font-medium text-base">Notes</div>
-          <div className="text-text-muted font-medium text-2xs min-w-4.75 h-4.75 flex items-center justify-center px-1 bg-bg-muted rounded-sm mt-0.5 pt-px">
-            {notes.length}
-          </div>
-        </div>
-        <div className="flex items-center gap-px">
-          <IconButton
-            onClick={toggleSearch}
-            title={`Search Notes (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}F)`}
-          >
+    <div data-sidebar-surface className="relative w-full h-full bg-bg-secondary border-r border-border flex flex-col select-none">
+      <SidebarHeader title="Notes" count={notes.length}>
+        <IconButton
+          onClick={toggleSearch}
+          title={`${searchOpen ? "Close Search" : "Search Notes"} (${mod}${isMac ? "" : "+"}${shift}${isMac ? "" : "+"}F)`}
+        >
+          <SystemSymbol source={symbols?.[searchOpen ? "xmark" : "magnifyingglass"]}>
             {searchOpen ? (
               <SearchOffIcon className="w-4.25 h-4.25 stroke-[1.5]" />
             ) : (
               <SearchIcon className="w-4.25 h-4.25 stroke-[1.5]" />
             )}
-          </IconButton>
-          {foldersEnabled ? (
-            <DropdownMenu.Root
-              open={plusMenuOpen}
-              onOpenChange={setPlusMenuOpen}
-            >
-              <DropdownMenu.Trigger asChild>
-                <IconButton
-                  variant="ghost"
-                  title="New Note or Folder"
-                >
+          </SystemSymbol>
+        </IconButton>
+        {foldersEnabled ? (
+          <DropdownMenu.Root
+            open={plusMenuOpen}
+            onOpenChange={setPlusMenuOpen}
+          >
+            <DropdownMenu.Trigger asChild>
+              <IconButton
+                variant="ghost"
+                title="New Note or Folder"
+              >
+                <SystemSymbol source={symbols?.["plus"]}>
                   <PlusIcon className="w-5.25 h-5.25 stroke-[1.4]" />
-                </IconButton>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  className="min-w-40 bg-bg border border-border rounded-md shadow-lg py-1 z-50"
-                  sideOffset={5}
-                  align="end"
-                  onCloseAutoFocus={(e) => e.preventDefault()}
+                </SystemSymbol>
+              </IconButton>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                className="min-w-40 bg-bg border border-border rounded-md shadow-lg py-1 z-50"
+                sideOffset={5}
+                align="end"
+                onCloseAutoFocus={(e) => e.preventDefault()}
+              >
+                <DropdownMenu.Item
+                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                  onSelect={() => createNote()}
                 >
-                  <DropdownMenu.Item
-                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                    onSelect={() => createNote()}
-                  >
-                    <AddNoteIcon className="w-4 h-4 stroke-[1.6]" />
-                    <span className="flex-1">New Note</span>
-                    <kbd className="text-xs text-text-muted ml-2">
-                      {mod}
-                      {isMac ? "" : "+"}N
-                    </kbd>
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
-                    onSelect={handleNewFolder}
-                  >
-                    <FolderPlusIcon className="w-4 h-4 stroke-[1.6]" />
-                    New Folder
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          ) : (
-            <IconButton
-              variant="ghost"
-              onClick={() => createNote()}
-              title={`New Note (${mod}${isMac ? "" : "+"}N)`}
-            >
+                  <AddNoteIcon className="w-4 h-4 stroke-[1.6]" />
+                  <span className="flex-1">New Note</span>
+                  <kbd className="text-xs text-text-muted ml-2">
+                    {mod}
+                    {isMac ? "" : "+"}N
+                  </kbd>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className="px-3 py-1.5 text-sm text-text cursor-pointer outline-none hover:bg-bg-muted focus:bg-bg-muted flex items-center gap-2"
+                  onSelect={handleNewFolder}
+                >
+                  <FolderPlusIcon className="w-4 h-4 stroke-[1.6]" />
+                  New Folder
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        ) : (
+          <IconButton
+            variant="ghost"
+            onClick={() => createNote()}
+            title={`New Note (${mod}${isMac ? "" : "+"}N)`}
+          >
+            <SystemSymbol source={symbols?.["plus"]}>
               <PlusIcon className="w-5.25 h-5.25 stroke-[1.4]" />
-            </IconButton>
-          )}
-        </div>
-      </div>
+            </SystemSymbol>
+          </IconButton>
+        )}
+      </SidebarHeader>
       {/* Scrollable area with search and notes */}
       <div className="flex-1 overflow-y-auto">
         {/* Search - sticky at top */}
@@ -413,6 +403,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
 
         {/* Note list */}
         <NoteList
+          initialSettings={initialSettings}
+          initialFolders={initialFolders}
           multiSelectedNoteIds={multiSelectedNoteIds}
           setMultiSelectedNoteIds={setMultiSelectedNoteIds}
           lastClickedNoteId={lastClickedNoteId}

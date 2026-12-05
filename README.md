@@ -4,6 +4,8 @@
 
 A minimalist, offline-first markdown note-taking app for macOS, Windows, and Linux.
 
+This is a macOS-focused design fork of [Scratch by Eric Li](https://github.com/erictli/scratch). It adds a more compact interface, independent font controls, native macOS materials and symbols, and refinements to note navigation. [See the detailed changes and build instructions](docs/fork-changes.md).
+
 ![macOS](https://img.shields.io/badge/platform-macOS-lightgrey) ![Windows](https://img.shields.io/badge/platform-Windows-blue) ![Linux](https://img.shields.io/badge/platform-Linux-orange)
 
 [Website](https://www.ericli.io/scratch) · [Releases](https://github.com/erictli/scratch/releases)
@@ -34,6 +36,8 @@ A minimalist, offline-first markdown note-taking app for macOS, Windows, and Lin
 ![Screenshot](docs/screenshot.png)
 
 ## Installation
+
+This fork is available as source. The download options below are for upstream Scratch. See [Build from source](docs/fork-changes.md#build-from-source) to try the fork.
 
 ### macOS
 
@@ -114,4 +118,4 @@ What makes Scratch special is its minimal feature set and focus on user experien
 
 ## License
 
-MIT
+[MIT](LICENSE)

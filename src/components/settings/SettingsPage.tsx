@@ -7,13 +7,17 @@ import {
   InfoIcon,
   IntegrationsIcon,
 } from "../icons";
-import { Button, IconButton } from "../ui";
+import { SystemSymbol, systemSymbols } from "../icons/SystemSymbol";
+import { SidebarHeader } from "../layout/SidebarHeader";
+import { SidebarResizeHandle } from "../layout/SidebarResizeHandle";
+import { IconButton } from "../ui";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { AppearanceSettingsSection } from "./EditorSettingsSection";
 import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import { AboutSettingsSection } from "./AboutSettingsSection";
 import { ToolsSettingsSection } from "./ToolsSettingsSection";
 import { mod, isMac, isWindows } from "../../lib/platform";
+import { SIDEBAR_DEFAULT_PX } from "../../lib/sidebar";
 
 interface SettingsPageProps {
   onBack: () => void;
@@ -25,13 +29,14 @@ const tabs: {
   id: SettingsTab;
   label: string;
   icon: typeof FolderIcon;
+  symbol: string;
   shortcut: string;
 }[] = [
-  { id: "general", label: "Folder", icon: FolderIcon, shortcut: "1" },
-  { id: "tools", label: "Integrations", icon: IntegrationsIcon, shortcut: "2" },
-  { id: "editor", label: "Appearance", icon: SwatchIcon, shortcut: "3" },
-  { id: "shortcuts", label: "Shortcuts", icon: KeyboardIcon, shortcut: "4" },
-  { id: "about", label: "About", icon: InfoIcon, shortcut: "5" },
+  { id: "general", label: "Folder", icon: FolderIcon, symbol: "folder", shortcut: "1" },
+  { id: "tools", label: "Integrations", icon: IntegrationsIcon, symbol: "puzzlepiece", shortcut: "2" },
+  { id: "editor", label: "Appearance", icon: SwatchIcon, symbol: "swatchpalette", shortcut: "3" },
+  { id: "shortcuts", label: "Shortcuts", icon: KeyboardIcon, symbol: "keyboard", shortcut: "4" },
+  { id: "about", label: "About", icon: InfoIcon, symbol: "info.circle", shortcut: "5" },
 ];
 
 export function SettingsPage({ onBack }: SettingsPageProps) {
@@ -73,56 +78,59 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
   }, []);
 
   return (
-    <div className="h-full flex bg-bg w-full">
-      {/* Sidebar - matches main Notes sidebar */}
-      <div className="w-64 h-full bg-bg-secondary border-r border-border flex flex-col select-none">
-        {/* Drag region */}
-        {!isWindows && <div className="h-11 shrink-0" data-tauri-drag-region></div>}
-
-        {/* Header with back button and Settings title */}
-        <div className={`flex items-center justify-between px-3 pb-2 border-b border-border shrink-0${isWindows ? " pt-2" : ""}`}>
-          <div className="flex items-center gap-1">
-            <IconButton
-              onClick={onBack}
-              title={`Back (${mod}${isMac ? "" : "+"},)`}
-            >
-              <ArrowLeftIcon className="w-4.5 h-4.5 stroke-[1.5]" />
+    <div className="h-full flex w-full">
+      <div
+        data-sidebar-surface
+        style={{ width: `var(--sidebar-width, ${SIDEBAR_DEFAULT_PX}px)` }}
+        className="relative h-full bg-bg-secondary border-r border-border flex flex-col select-none"
+      >
+        <SidebarHeader
+          title="Settings"
+          leadingAction={
+            <IconButton onClick={onBack} title={isMac ? "Back" : `Back (${mod}+,)`}>
+              <SystemSymbol source={systemSymbols?.["chevron.left"]}>
+                <ArrowLeftIcon className="size-4.5 stroke-[1.5]" />
+              </SystemSymbol>
             </IconButton>
-            <div className="font-medium text-base">Settings</div>
-          </div>
-        </div>
+          }
+        />
 
-        {/* Navigation tabs */}
-        <nav className="flex-1 p-2 flex flex-col gap-1">
+        <nav className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-0.5">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
-              <Button
+              <button
                 key={tab.id}
+                type="button"
+                aria-current={isActive ? "page" : undefined}
                 onClick={() => setActiveTab(tab.id)}
-                variant={isActive ? "secondary" : "ghost"}
-                size="sm"
-                className="justify-between gap-2.5 h-10 pr-3.5"
+                data-sidebar-tree-row
+                className={`flex w-full shrink-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-text cursor-pointer transition-colors focus-visible:outline-1 focus-visible:outline-text-muted ${
+                  isActive ? "bg-bg-emphasis" : "hover:bg-bg-muted"
+                }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Icon className="w-4.5 h-4.5 stroke-[1.5]" />
+                <SystemSymbol source={systemSymbols?.[tab.symbol]} className="size-4 shrink-0">
+                  <Icon className="size-4 shrink-0 stroke-[1.5]" />
+                </SystemSymbol>
+                <span data-sidebar-row-optical-center className="min-w-0 flex-1 truncate">
                   {tab.label}
-                </div>
-                <div className="text-xs text-text-muted">
+                </span>
+                <kbd data-sidebar-row-optical-center className="shrink-0 whitespace-nowrap font-sans text-2xs text-text-muted tabular-nums">
                   <span className="mr-0.5">{mod}</span>
                   {tab.shortcut}
-                </div>
-              </Button>
+                </kbd>
+              </button>
             );
           })}
         </nav>
+        <SidebarResizeHandle />
       </div>
 
       {/* Main content area */}
       <div className="flex-1 flex flex-col bg-bg overflow-hidden">
         {/* Drag region */}
-        {!isWindows && <div className="h-11 shrink-0" data-tauri-drag-region></div>}
+        {!isWindows && <div className="h-(--app-titlebar-height) shrink-0" data-tauri-drag-region />}
 
         {/* Content - centered with max width */}
         <div
