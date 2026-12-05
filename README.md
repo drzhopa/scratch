@@ -10,6 +10,12 @@ This is a macOS-focused design fork of [Scratch by Eric Li](https://github.com/e
 
 [Website](https://www.ericli.io/scratch) · [Releases](https://github.com/erictli/scratch/releases)
 
+## Why I made this fork
+
+Scratch is the best minimal Markdown editor I’ve found. *Unbloated* is the word I’d use. There are a million Markdown editors out there, but so many make simple things feel complicated, from the interface to the way you’re expected to work. I was delighted by how straightforward Scratch felt from the moment I opened it.
+
+I’m not a professional developer. This fork was a vibe-coding experiment with Codex. I wanted to see how far I could take a bit of visual polish, using Apple’s Human Interface Guidelines as a guide and keeping the simplicity that made me love Scratch in the first place.
+
 ## Features
 
 - **Offline-first** - No cloud, no account, no internet required
