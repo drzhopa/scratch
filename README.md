@@ -6,6 +6,8 @@ Scratch is the best minimal Markdown editor I’ve found. *Unbloated* is the wor
 
 I’m not a professional developer. This fork was a vibe-coding experiment with Codex. I wanted to see how far I could take a bit of visual polish, using Apple’s Human Interface Guidelines as a guide and keeping the simplicity that made me love Scratch in the first place.
 
+I kept Scratch’s original architecture, editor, and local Markdown storage. The changes are focused on visual polish and small refinements to how the interface behaves.
+
 Original project by [Eric Li](https://github.com/erictli/scratch).
 
 ## What changed
